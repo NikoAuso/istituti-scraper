@@ -6,6 +6,7 @@ Solo libreria standard. Fa da ponte tra index.html ed extract.py:
   POST /extract  {opzioni}  -> esegue l'estrazione, scrive istituti.json, ritorna i record
   POST /save     [record]   -> riscrive istituti.json con le modifiche della tabella
   GET  /istituti.json       -> l'ultimo JSON generato
+  GET  /progress            -> log dell'estrazione in corso (polling dalla UI)
 """
 
 import json

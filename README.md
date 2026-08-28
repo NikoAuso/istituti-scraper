@@ -42,7 +42,9 @@ python serve.py     # apri http://127.0.0.1:8000
 ```
 
 Imposta le opzioni a video, premi **Genera**, modifica i dati direttamente in tabella,
-premi **Salva nel JSON** per riscrivere `istituti.json`. Il server ascolta solo in locale.
+premi **Salva nel JSON** per riscrivere `istituti.json`. Durante l'estrazione la barra di
+stato mostra l'avanzamento in diretta (utile con il geocoding, che può durare a lungo).
+Il server ascolta solo in locale.
 
 ## Schema del JSON
 
