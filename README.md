@@ -52,7 +52,7 @@ Ogni scuola è un oggetto con questi campi (valori mancanti = `null`):
 |-------|------|
 | `codice` | codice meccanografico |
 | `denominazione` | grafia grezza MIUR (sigle, virgolette) |
-| `denominazione_estesa` | denominazione **normalizzata**: sigle espanse (con e senza punti), numeri romani preservati, virgolette rimosse, title-case |
+| `denominazione_estesa` | denominazione **normalizzata**: sigle espanse (con e senza punti), numeri romani preservati, virgolette rimosse, title-case (maiuscola anche dopo l'apostrofo: `D'Annunzio`) |
 | `indirizzo`, `cap`, `comune`, `codice_comune` | |
 | `provincia`, `regione`, `area` | |
 | `grado` | etichetta grezza MIUR (es. `LICEO SCIENTIFICO`) |

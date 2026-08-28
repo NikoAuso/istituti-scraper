@@ -246,7 +246,7 @@ function filteredIndices() {
     if (fl && r.livello !== fl) continue;
     if (ft === "statali" && r.paritaria) continue;
     if (ft === "paritarie" && !r.paritaria) continue;
-    if (q && !JSON.stringify(r).toLowerCase().includes(q)) continue;
+    if (q && !Object.values(r).join(" ").toLowerCase().includes(q)) continue;  // solo valori, non le chiavi
     out.push(i);
   }
   return out;
@@ -254,12 +254,15 @@ function filteredIndices() {
 
 function sortIndices(idx) {
   if (!sortKey) return idx;
+  const col = COLUMNS.find(c => c.k === sortKey);
   return idx.sort((a, b) => {
     const va = data[a][sortKey], vb = data[b][sortKey];
     if (va == null && vb == null) return 0;
     if (va == null) return 1;
     if (vb == null) return -1;
-    return String(va).localeCompare(String(vb), "it", { numeric: true }) * sortDir;
+    const cmp = col && col.num ? va - vb   // confronto numerico vero (localeCompare sbaglia i negativi)
+                               : String(va).localeCompare(String(vb), "it", { numeric: true });
+    return cmp * sortDir;
   });
 }
 
@@ -325,7 +328,7 @@ function onEdit(e) {
   const rec = data[t.dataset.i], k = t.dataset.c;
   const col = COLUMNS.find((c) => c.k === k);
   if (t.type === "checkbox") rec[k] = t.checked;
-  else if (t.tagName === "SELECT") rec[k] = col && col.parse ? col.parse(t.value) : (t.value === "" ? null : t.value);
+  else if (t.tagName === "SELECT") rec[k] = t.value === "" ? null : t.value;
   else if (col && col.num) { const n = parseFloat(t.value); rec[k] = isNaN(n) ? null : n; }
   else rec[k] = t.value === "" ? null : t.value;
 }
@@ -358,16 +361,25 @@ $("genera").addEventListener("click", async () => {
   $("genera").disabled = true;
   setStatus(opts.geocode ? "Estrazione + geocoding in corso… può richiedere parecchi minuti."
                          : "Estrazione in corso…");
+  // avanzamento dal server (log dell'estrazione) mostrato nella barra di stato
+  const poll = setInterval(async () => {
+    try {
+      const p = await (await fetch("/progress")).json();
+      if (p.lines.length) setStatus(p.lines[p.lines.length - 1]);
+    } catch {}
+  }, 1000);
   try {
     const res = await fetch("/extract", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts),
     });
     const j = await res.json();
     if (!res.ok) throw new Error(j.error || "errore");
+    clearInterval(poll);
     load(j.records);
   } catch (err) {
     setStatus("Errore: " + err.message);
   } finally {
+    clearInterval(poll);
     $("genera").disabled = false;
   }
 });

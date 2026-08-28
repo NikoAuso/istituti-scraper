@@ -20,6 +20,7 @@ OUTPUT = HERE / "istituti.json"
 CACHE = HERE / "geocache.json"
 PORT = 8000
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}  # difesa DNS rebinding / CSRF cross-origin
+PROGRESS: list[str] = []  # log dell'estrazione in corso, letto dalla UI via GET /progress
 
 
 def _write(records: list) -> None:
@@ -50,6 +51,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path.startswith("/istituti.json"):
             self._send(200, OUTPUT.read_bytes() if OUTPUT.exists() else b"[]")
+        elif self.path == "/progress":
+            self._send(200, {"lines": PROGRESS})
         else:
             self._send(404, {"error": "not found"})
 
@@ -61,6 +64,12 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", 0))
             payload = json.loads(self.rfile.read(length) or b"null")
             if self.path == "/extract":
+                PROGRESS.clear()
+
+                def log(msg):
+                    print(msg)
+                    PROGRESS.append(str(msg))
+
                 records = extract.build({
                     "statali": payload.get("statali", True),
                     "paritarie": payload.get("paritarie", True),
@@ -70,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
                     "grado": payload.get("grado") or None,
                     "geocode": payload.get("geocode", False),
                     "cache": str(CACHE),
-                })
+                }, log=log)
                 _write(records)
                 self._send(200, {"count": len(records), "records": records})
             elif self.path == "/save":

@@ -139,7 +139,9 @@ def _titlecase_it(s: str) -> str:
         elif i and w.lower() in _LOWER:
             out.append(w.lower())
         else:
-            out.append(w[:1].upper() + w[1:].lower())
+            t = w[:1].upper() + w[1:].lower()
+            # maiuscola dopo l'apostrofo: D'Annunzio, Sant'Elpidio, Dell'Aquila
+            out.append(re.sub(r"'(\w)", lambda m: "'" + m.group(1).upper(), t))
     return " ".join(out)
 
 
@@ -225,7 +227,8 @@ def latest_filename(html: str, prefix: str) -> str | None:
 def _get(url: str, timeout: int = 90) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read().decode("utf-8", errors="replace")
+        # utf-8-sig: identico a utf-8 ma immune a un eventuale BOM nei CSV MIUR
+        return response.read().decode("utf-8-sig", errors="replace")
 
 
 def resolve_urls(statali: bool, paritarie: bool) -> dict:
@@ -296,8 +299,16 @@ def geocode(records: list[dict], cache_path: str = "geocache.json",
     Rispetta la policy OSM (max 1 req/s)."""
     cache_file = Path(cache_path)
     cache = json.loads(cache_file.read_text()) if cache_file.exists() else {}
+    pending = 0
+
+    def flush() -> None:
+        nonlocal pending
+        if pending:
+            cache_file.write_text(json.dumps(cache, ensure_ascii=False))
+            pending = 0
 
     def cached(params: dict) -> list:
+        nonlocal pending
         key = json.dumps(params, sort_keys=True, ensure_ascii=False)
         if key not in cache:
             result = _query(params)
@@ -305,37 +316,42 @@ def geocode(records: list[dict], cache_path: str = "geocache.json",
             if result is None:  # errore di rete: niente cache, si ritenta alla prossima run
                 return []
             cache[key] = result
-            cache_file.write_text(json.dumps(cache, ensure_ascii=False))
+            pending += 1
+            if pending >= 50:  # scrittura a lotti: evita di riserializzare tutto a ogni query
+                flush()
         return cache[key]
 
     def place(record, r, precision, osm=None):
         record["lat"], record["lon"] = float(r["lat"]), float(r["lon"])
         record["osm_id"], record["geo_precision"] = osm, precision
 
-    for i, record in enumerate(records, 1):
-        record["lat"] = record["lon"] = record["osm_id"] = None
-        record["geo_precision"] = None
-        comune, indirizzo = record.get("comune"), record.get("indirizzo")
+    try:
+        for i, record in enumerate(records, 1):
+            record["lat"] = record["lon"] = record["osm_id"] = None
+            record["geo_precision"] = None
+            comune, indirizzo = record.get("comune"), record.get("indirizzo")
 
-        placed = False
-        for q in name_variants(record) if comune else []:          # 1. per nome
-            poi = _school_poi(cached({"q": f"{q}, {comune}, Italia"}))
-            if poi:
-                place(record, poi, "school", _osm_ref(poi))
-                placed = True
-                break
-        if not placed and indirizzo and comune:                    # 2. indirizzo
-            res = cached({"street": indirizzo, "city": comune, "country": "Italia"})
-            if res:
-                place(record, res[0], "street")
-                placed = True
-        if not placed and comune:                                  # 3. centroide comune
-            res = cached({"q": f"{comune}, Italia"})
-            if res:
-                place(record, res[0], "comune")
+            placed = False
+            for q in name_variants(record) if comune else []:          # 1. per nome
+                poi = _school_poi(cached({"q": f"{q}, {comune}, Italia"}))
+                if poi:
+                    place(record, poi, "school", _osm_ref(poi))
+                    placed = True
+                    break
+            if not placed and indirizzo and comune:                    # 2. indirizzo
+                res = cached({"street": indirizzo, "city": comune, "country": "Italia"})
+                if res:
+                    place(record, res[0], "street")
+                    placed = True
+            if not placed and comune:                                  # 3. centroide comune
+                res = cached({"q": f"{comune}, Italia"})
+                if res:
+                    place(record, res[0], "comune")
 
-        if i % 50 == 0:
-            log(f"  geocoding: {i}/{len(records)}")
+            if i % 50 == 0:
+                log(f"  geocoding: {i}/{len(records)}")
+    finally:
+        flush()  # su interruzione non si perde la cache accumulata dall'ultimo lotto
     return records
 
 
