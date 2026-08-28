@@ -246,7 +246,11 @@ def resolve_urls(statali: bool, paritarie: bool) -> dict:
 def load(statali: bool = True, paritarie: bool = True, regione: str | None = None,
          provincia: str | None = None, grado: str | None = None,
          liv: str | None = None, log=print) -> list[dict]:
+    if provincia and len(_norm(provincia)) < 3:
+        raise ValueError("provincia troppo corta: usare il nome esteso (es. ANCONA, non AN)")
     urls = resolve_urls(statali, paritarie)
+    if not urls:
+        raise ValueError("nessuna sorgente selezionata: abilitare statali e/o paritarie")
     records: list[dict] = []
     for kind, url in urls.items():
         log(f"Scarico anagrafe {kind}: {url.rsplit('/', 1)[-1]}")
@@ -260,13 +264,14 @@ def load(statali: bool = True, paritarie: bool = True, regione: str | None = Non
 SCHOOL_TYPES = {"school", "kindergarten", "college", "university"}
 
 
-def _query(params: dict) -> list:
-    """Ricerca Nominatim grezza (top 5, solo Italia). Ritorna la lista dei risultati."""
+def _query(params: dict) -> list | None:
+    """Ricerca Nominatim grezza (top 5, solo Italia). Ritorna la lista dei risultati;
+    None su errore di rete, distinto da 'zero risultati' perché non va cachato."""
     p = {**params, "format": "jsonv2", "limit": "5", "countrycodes": "it"}
     try:
         return json.loads(_get(f"{NOMINATIM_URL}?{urllib.parse.urlencode(p)}", timeout=30))
     except Exception:
-        return []
+        return None
 
 
 def _osm_ref(r: dict) -> str | None:
@@ -295,9 +300,12 @@ def geocode(records: list[dict], cache_path: str = "geocache.json",
     def cached(params: dict) -> list:
         key = json.dumps(params, sort_keys=True, ensure_ascii=False)
         if key not in cache:
-            cache[key] = _query(params)
-            cache_file.write_text(json.dumps(cache, ensure_ascii=False))
+            result = _query(params)
             time.sleep(pause)
+            if result is None:  # errore di rete: niente cache, si ritenta alla prossima run
+                return []
+            cache[key] = result
+            cache_file.write_text(json.dumps(cache, ensure_ascii=False))
         return cache[key]
 
     def place(record, r, precision, osm=None):

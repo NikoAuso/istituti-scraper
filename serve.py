@@ -57,9 +57,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self._origin_ok():
             self._send(403, {"error": "forbidden"})
             return
-        length = int(self.headers.get("Content-Length", 0))
-        payload = json.loads(self.rfile.read(length) or b"null")
         try:
+            length = int(self.headers.get("Content-Length", 0))
+            payload = json.loads(self.rfile.read(length) or b"null")
             if self.path == "/extract":
                 records = extract.build({
                     "statali": payload.get("statali", True),
@@ -74,11 +74,14 @@ class Handler(BaseHTTPRequestHandler):
                 _write(records)
                 self._send(200, {"count": len(records), "records": records})
             elif self.path == "/save":
+                if not isinstance(payload, list):
+                    self._send(400, {"error": "atteso un array JSON di record"})
+                    return
                 _write(payload)
                 self._send(200, {"ok": True, "count": len(payload)})
             else:
                 self._send(404, {"error": "not found"})
-        except Exception as exc:  # errori di rete/catalogo mostrati nella UI
+        except Exception as exc:  # errori di rete/catalogo/JSON mostrati nella UI
             self._send(500, {"error": str(exc)})
 
     def log_message(self, *args):  # silenzia il log di default per richiesta

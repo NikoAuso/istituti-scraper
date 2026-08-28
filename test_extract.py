@@ -109,6 +109,38 @@ def test_parse_csv():
     assert rows[0]["regione"] == "MARCHE"
 
 
+def test_load_validazione_input():
+    # nessuna sorgente / provincia troppo corta -> errore chiaro, prima di toccare la rete
+    for kwargs in ({"statali": False, "paritarie": False}, {"provincia": "AN"}):
+        try:
+            extract.load(**kwargs)
+            assert False, f"atteso ValueError con {kwargs}"
+        except ValueError:
+            pass
+
+
+def test_geocode_errore_rete_non_cachato():
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+
+    tmp = os.path.join(tempfile.mkdtemp(), "cache.json")
+    record = {"denominazione": None, "denominazione_estesa": "Liceo X",
+              "comune": "ANCONA", "indirizzo": "VIA Y 1"}
+    orig = extract._query
+    try:
+        extract._query = lambda p: None    # errore di rete -> nessuna cache
+        extract.geocode([record], cache_path=tmp, pause=0, log=lambda *a: None)
+        assert record["lat"] is None
+        assert not Path(tmp).exists()
+        extract._query = lambda p: []      # zero risultati veri -> cachato
+        extract.geocode([record], cache_path=tmp, pause=0, log=lambda *a: None)
+        assert json.loads(Path(tmp).read_text()) != {}
+    finally:
+        extract._query = orig
+
+
 def test_latest_filename():
     html = "...SCUANAGRAFESTAT20242520250831.csv... SCUANAGRAFESTAT20262720260901.csv..."
     assert extract.latest_filename(html, "SCUANAGRAFESTAT") == "SCUANAGRAFESTAT20262720260901.csv"

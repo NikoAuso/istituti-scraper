@@ -1,3 +1,5 @@
+<!doctype html>
+<meta charset="utf-8">
 <title>Istituti scolastici italiani — estrazione e modifica</title>
 <style>
   :root { --bd: #d0d5dd; --bg: #f7f8fa; --accent: #2563eb; --muted: #667085; }
@@ -188,7 +190,7 @@ const COLUMNS = [
 ];
 const MAX_ROWS = 1000;
 const $ = (id) => document.getElementById(id);
-const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let data = [];
 let sortKey = null, sortDir = 1;
