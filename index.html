@@ -398,6 +398,13 @@ $("salva").addEventListener("click", async () => {
   }
 });
 
-// carica un eventuale JSON già generato
-fetch("/istituti.json").then(r => r.json()).then(d => { if (d.length) load(d); });
+// carica un eventuale JSON già generato (path relativo: su GitHub Pages il sito sta sotto /<repo>/)
+fetch("istituti.json").then(r => r.json()).then(d => { if (d.length) load(d); });
+
+// senza serve.py (GitHub Pages) Genera e Salva non hanno un backend: li nasconde
+fetch("progress").then(r => r.ok || Promise.reject()).catch(() => {
+  document.querySelectorAll(".bar.gen, .split, #salva").forEach(el => { el.style.display = "none"; });
+  document.querySelector("header p").innerHTML = "Anteprima su un'estrazione di esempio (Marche): le modifiche in tabella non vengono salvate. " +
+    'Per generare e salvare: clona <a href="https://github.com/NikoAuso/istituti-scraper">la repo</a> e avvia serve.py.';
+});
 </script>

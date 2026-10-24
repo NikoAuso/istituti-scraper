@@ -1,0 +1,46 @@
+name: Pages preview
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Extract the sample data
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pages has no serve.py: index.html ships with one region's extraction and
+      # hides Genera/Salva. One region keeps it ~1 MB (all of Italy is ~40 MB).
+      # Must match the region named in index.html's preview notice.
+      - name: Extract one region
+        run: |
+          mkdir site
+          python3 extract.py --regione MARCHE -o site/istituti.json
+          cp index.html site/
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
