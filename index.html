@@ -302,8 +302,8 @@ function render() {
 
 function load(records) {
   data = records;
-  edits = {};
   data.forEach(r => {
+    Object.assign(r, edits[r.codice]);   // modifiche fatte mentre l'estrazione era in corso
     if (!("denominazione_estesa" in r) || r.denominazione_estesa == null) r.denominazione_estesa = r.denominazione;  // fallback per JSON vecchi
     if (!("lat" in r)) r.lat = null;
     if (!("lon" in r)) r.lon = null;
@@ -357,6 +357,8 @@ $("colsMenu").addEventListener("click", (e) => {
 });
 
 const hasEdits = () => Object.keys(edits).length > 0;
+// rimette tra le modifiche da salvare quelle tolte prima di una richiesta fallita
+const restoreEdits = (old) => { for (const c in old) edits[c] = { ...old[c], ...edits[c] }; };
 
 $("genera").addEventListener("click", async () => {
   if (hasEdits() && !confirm("Ci sono modifiche non salvate: generando ora andranno perse. Continuare?")) return;
@@ -365,6 +367,8 @@ $("genera").addEventListener("click", async () => {
     regione: $("regione").value, provincia: $("provincia").value.trim(),
     livello: $("livello").value, geocode: $("geocode").checked,
   };
+  const discarded = edits;
+  edits = {};
   $("genera").disabled = true;
   setStatus(opts.geocode ? "Estrazione + geocoding in corso… può richiedere parecchi minuti."
                          : "Estrazione in corso…");
@@ -384,6 +388,7 @@ $("genera").addEventListener("click", async () => {
     clearInterval(poll);
     load(j.records);
   } catch (err) {
+    restoreEdits(discarded);
     setStatus("Errore: " + err.message);
   } finally {
     clearInterval(poll);
@@ -396,9 +401,6 @@ $("salva").addEventListener("click", async () => {
   setStatus("Salvataggio…");
   const sent = edits;
   edits = {};   // ciò che si modifica durante il salvataggio resta da salvare
-  const restore = () => {
-    for (const c in sent) edits[c] = { ...sent[c], ...edits[c] };
-  };
   try {
     const res = await fetch("/save", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent),
@@ -407,7 +409,7 @@ $("salva").addEventListener("click", async () => {
     if (!res.ok) throw new Error(j.error || "errore");
     setStatus(`Salvate le modifiche a ${j.count} istituti`);
   } catch (err) {
-    restore();
+    restoreEdits(sent);
     setStatus("Errore: " + err.message);
   } finally {
     $("salva").disabled = false;

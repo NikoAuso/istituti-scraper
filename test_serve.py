@@ -43,6 +43,8 @@ def test_corpo_non_valido():
     for payload in ([], {"A": 1}, {"A": {"codice": "Z"}}, {"A": {"ignoto": "x"}},
                     {"A": {"lat": "43"}}, {"A": {"cap": {}}}):
         assert post("/save", payload)[0] == 400, payload
+    for number in ("NaN", "Infinity", "1e999", "181"):
+        assert post("/save", '{"A": {"lat": %s}}' % number)[0] == 400, number
 
 
 def test_genera_conserva_le_modifiche():

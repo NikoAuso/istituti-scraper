@@ -48,8 +48,9 @@ def _check_edits(payload) -> dict:
             if field not in extract.EDITABLE_FIELDS:
                 raise BadRequest(400, f"campo non modificabile: {field}")
             numeric = field in ("lat", "lon")
+            # l'intervallo esclude anche NaN e Infinity, che il browser non saprebbe rileggere
             valid = (isinstance(value, (int, float)) and not isinstance(value, bool)
-                     if numeric else isinstance(value, str))
+                     and -180 <= value <= 180 if numeric else isinstance(value, str))
             if value is not None and not valid:
                 raise BadRequest(400, f"valore non valido per {field}")
     return payload
