@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -286,12 +287,20 @@ def load(statali: bool = True, paritarie: bool = True, regione: str | None = Non
     return records
 
 
+class Refused(Exception):
+    """Nominatim limita o blocca questo client: insistere peggiora le cose."""
+
+
 def _query(params: dict) -> list | None:
     """Ricerca Nominatim grezza (top 5, solo Italia). Ritorna la lista dei risultati;
-    None su errore di rete, distinto da 'zero risultati' perché non va cachato."""
+    None su errore temporaneo, distinto da 'zero risultati' perché non va cachato."""
     p = {**params, "format": "jsonv2", "limit": "5", "countrycodes": "it"}
     try:
         return json.loads(_get(f"{NOMINATIM_URL}?{urllib.parse.urlencode(p)}", timeout=30))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (403, 429):
+            raise Refused(f"HTTP {exc.code}") from None
+        return None
     except (OSError, ValueError):
         return None
 
@@ -299,17 +308,21 @@ def _query(params: dict) -> list | None:
 class Nominatim:
     """Client con cache su disco, 1 richiesta al secondo, che si ferma se il servizio rifiuta."""
     MAX_FAILURES = 3
+    # Per i giri lunghi: attese dopo ogni errore di fila, poi ci si ferma. La prima è breve perché
+    # il server risponde ogni tanto con un errore isolato (circa 1 richiesta su 20 nelle prove).
+    LONG_RUN_WAITS = (2, 30, 300, 900)
 
-    def __init__(self, cache_path: str | Path, pause: float, log=print, waits=(0, 0)):
+    def __init__(self, cache_path: str | Path, pause: float, log=print, waits=(0,) * (MAX_FAILURES - 1)):
         self.path, self.pause, self.log = Path(cache_path), pause, log
-        self.waits = waits  # attesa in più dopo il primo e il secondo errore di fila
+        self.waits = waits  # attese in più dopo ogni errore di fila; finite quelle, ci si ferma
         self.cache = read_json(self.path) if self.path.exists() else {}
         self.pending = self.failures = self.asked = self.unanswered = 0
         self.started = time.time()
+        self.refused = False
 
     @property
     def stopped(self) -> bool:
-        return self.failures >= self.MAX_FAILURES
+        return self.refused or self.failures > len(self.waits)
 
     @staticmethod
     def _key(params: dict) -> str:
@@ -329,10 +342,13 @@ class Nominatim:
             return self.cache[key]
         if self.stopped:
             return []
-        result = _query(params)
+        try:
+            result = _query(params)
+        except Refused:
+            self.refused, result = True, None
         self.asked += 1
         time.sleep(self.pause if time.time() - self.started < DAY else SLOW_PAUSE)
-        if result is None:  # errore di rete: niente cache, si ritenta alla prossima run
+        if result is None:  # nessuna risposta: niente cache, si ritenta alla prossima run
             self.failures += 1
             self.unanswered += 1
             if not self.stopped:
@@ -366,7 +382,8 @@ def geocode(records: list[dict], cache_path: str = "geocache.json", osm_path: st
     Il passo 2 procede per provincia e salva via via in cache: interrotto, riprende da lì."""
     index = osm.Index(osm.load(osm_path, USER_AGENT, read_json, write_json, log), census)
     # un giro di ore non deve finire per un minuto senza rete
-    nominatim = Nominatim(cache_path, pause, log, waits=(60, 600) if all_streets else (0, 0))
+    nominatim = (Nominatim(cache_path, pause, log, Nominatim.LONG_RUN_WAITS) if all_streets
+                 else Nominatim(cache_path, pause, log))
 
     def place(record, lat, lon, precision, osm_id=None):
         record["lat"], record["lon"] = float(lat), float(lon)

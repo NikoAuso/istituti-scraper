@@ -225,8 +225,31 @@ def test_ritmo_nominatim():
         client.started -= extract.DAY                  # oltre un giorno: 4 richieste al minuto
         client.search({"street": "x"})
         assert sleeps[-1] == 15
+
+        def refuse(params):
+            raise extract.Refused("HTTP 429")
+        extract._query = refuse                        # rifiutato: si ferma subito, senza riprovare
+        asked = client.asked
+        client.search({"street": "y"})
+        client.search({"street": "z"})
+        assert client.stopped and client.asked == asked + 1
     finally:
         extract._query, extract.time.sleep = orig
+
+
+def test_errori_http_nominatim():
+    orig = extract._get
+    try:
+        for code, refused in ((403, True), (429, True), (503, False), (629, False)):
+            def get(url, timeout=0):
+                raise extract.urllib.error.HTTPError(url, code, "x", {}, io.BytesIO())
+            extract._get = get
+            try:
+                assert extract._query({"q": "x"}) is None and not refused
+            except extract.Refused:
+                assert refused
+    finally:
+        extract._get = orig
 
 
 def fake_net(rows_by_prefix):

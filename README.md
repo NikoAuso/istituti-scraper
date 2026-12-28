@@ -143,14 +143,15 @@ Esempio di un elemento (alcuni campi omessi per brevità):
 ### Le strade di tutta Italia
 
 `python extract.py --geocode --strade` cerca circa 34.000 indirizzi, una provincia dopo l'altra: servono
-circa 13 ore in tutto. Si può fermare con Ctrl+C e riprendere con lo stesso comando: gli indirizzi
+circa 15 ore in tutto. Si può fermare con Ctrl+C e riprendere con lo stesso comando: gli indirizzi
 già cercati restano in cache. Il file di output si scrive solo alla fine; per averne uno prima, rilancia
 senza `--strade` e userà le strade trovate fin lì.
 
 La [policy di Nominatim](https://operations.osmfoundation.org/policies/nominatim/) scoraggia il
 geocoding massivo e lo tollera una tantum, con al massimo una richiesta al secondo da un solo computer:
 non lanciare due giri insieme e non pianificarlo a intervalli regolari. Oltre le 24 ore di fila lo script
-scende da solo a 4 richieste al minuto. Se il server rifiuta, si ferma: riprova più tardi, senza insistere.
+scende da solo a 4 richieste al minuto. Se il server rifiuta (errore 403 o 429) si ferma: riprova più
+tardi, senza insistere. Per rifarlo spesso serve un Nominatim proprio o un servizio a pagamento.
 
 ## Test
 
