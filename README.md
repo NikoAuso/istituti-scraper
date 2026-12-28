@@ -65,7 +65,8 @@ Ogni scuola è un oggetto con questi campi (valori mancanti = `null`):
 | `livello` | derivato: `infanzia`/`primaria`/`secondaria-i`/`secondaria-ii`/`comprensivo`/`altro` |
 | `caratteristica` | (solo statali) |
 | `codice_istituto_riferimento`, `istituto_riferimento` | (solo statali) |
-| `email`, `pec`, `sito_web` | |
+| `email`, `pec` | |
+| `sito_web` | URL completo e **ripulito** (`http//www.x.it` → `http://www.x.it`); `null` se nel dato MIUR c'è un'email, un segnaposto o un nome troncato. Il sito non viene contattato: l'URL è ben scritto, non per forza attivo |
 | `anno_scolastico` | |
 | `paritaria` | `true` / `false` |
 | `lat`, `lon` | sempre presenti; valorizzati con `--geocode`, altrimenti `null` (editabili a mano nell'interfaccia) |
@@ -87,7 +88,7 @@ Esempio di un elemento (alcuni campi omessi per brevità):
   "grado": "ISTITUTO TECNICO COMMERCIALE",
   "livello": "secondaria-ii",
   "email": "APIS00200G@istruzione.it",
-  "sito_web": "www.polourbani.edu.it",
+  "sito_web": "http://www.polourbani.edu.it",
   "paritaria": false,
   "lat": 43.243, "lon": 13.763,
   "osm_id": "w27784250",
@@ -124,6 +125,7 @@ Esempio di un elemento (alcuni campi omessi per brevità):
 python test_extract.py
 python test_serve.py
 python test_osm.py
+python test_cleaning.py
 ```
 
 ## Licenza
