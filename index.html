@@ -1,165 +1,223 @@
 <!doctype html>
+<html lang="it">
 <meta charset="utf-8">
-<title>Istituti scolastici italiani — estrazione e modifica</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Istituti scolastici italiani</title>
 <style>
-  :root { --bd: #d0d5dd; --bg: #f7f8fa; --accent: #2563eb; --muted: #667085; }
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#fff, #14171c); --panel: light-dark(#f5f7fa, #1c2027); --field: light-dark(#fff, #20252d);
+    --ink: light-dark(#101828, #e6e9ee); --muted: light-dark(#5b6675, #9aa5b4);
+    --bd: light-dark(#d0d5dd, #363d48); --line: light-dark(#eceff3, #262b33);
+    --accent: light-dark(#1d5bd6, #7fabff); --on-accent: light-dark(#fff, #0d1b36);
+    --edit: light-dark(#fff3cd, #433713); --edit-bd: light-dark(#d99a00, #d9a520);
+    --bad: light-dark(#d92d20, #ff8b80); --bad-bg: light-dark(#fef3f2, #45201d);
+  }
   * { box-sizing: border-box; }
-  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; color: #101828;
+  [hidden] { display: none !important; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; color: var(--ink); background: var(--bg);
          height: 100svh; display: flex; flex-direction: column; overflow: hidden; }
-  header { padding: 14px 18px; border-bottom: 1px solid var(--bd); }
-  header h1 { font-size: 17px; margin: 0; }
-  header p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end;
-         padding: 12px 18px; border-bottom: 1px solid var(--bd); }
-  .bar.gen { background: var(--bg); box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
-  /* stacco netto tra "Genera" e l'area filtri+tabella */
-  .split { height: 12px; background: #e9edf2; border-top: 1px solid var(--bd); border-bottom: 1px solid var(--bd); }
-  .bar > .tag { align-self: center; font-size: 11px; font-weight: 700; text-transform: uppercase;
-                color: var(--muted); letter-spacing: .04em; }
-  .f { display: flex; flex-direction: column; gap: 5px; }
-  .f .cap { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--muted); }
-  .bar input[type=text], .bar select { height: 34px; min-width: 130px; padding: 0 9px;
-         border: 1px solid var(--bd); border-radius: 6px; font: inherit; background: #fff; }
-  #search { min-width: 260px; }
-  .row { display: flex; align-items: center; gap: 16px; height: 34px; }
-  .row label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #344054;
-               white-space: nowrap; cursor: pointer; }
-  .hint { color: var(--muted); }
-  #genera, .actions { margin-left: auto; }
-  /* menu selezione colonne */
-  .cols { position: relative; }
-  .cols > summary { list-style: none; cursor: pointer; height: 34px; display: inline-flex; align-items: center;
-    gap: 6px; padding: 0 10px; border: 1px solid var(--bd); border-radius: 6px; background: #fff; font-size: 13px; color: #344054; }
-  .cols > summary::-webkit-details-marker { display: none; }
-  .cols-menu { position: absolute; z-index: 5; top: 40px; right: 0; min-width: 210px; max-height: 340px; overflow: auto;
-    background: #fff; border: 1px solid var(--bd); border-radius: 8px; box-shadow: 0 8px 24px rgba(16, 24, 40, .14); padding: 6px; }
-  .cols-menu .act { display: flex; gap: 10px; padding: 4px 8px 8px; border-bottom: 1px solid #eef0f3; margin-bottom: 4px; }
-  .cols-menu .act a { color: var(--accent); font-size: 12px; cursor: pointer; }
-  .cols-menu label { display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 13px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
-  .cols-menu label:hover { background: var(--bg); }
-  button { height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: var(--accent);
-           color: #fff; font-weight: 600; cursor: pointer; }
-  button.ghost { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
-  button:disabled { opacity: .5; cursor: default; }
-  #status { padding: 6px 18px; color: var(--muted); font-size: 12px; min-height: 16px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  button, summary, .f input[type=text], select, #search { height: 36px; border: 1px solid var(--bd); border-radius: 7px;
+    font: inherit; color: inherit; background: var(--field); }
+  button, summary { display: inline-flex; align-items: center; gap: 6px; padding: 0 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  button:hover:enabled, summary:hover { border-color: var(--accent); }
+  button.primary:enabled { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button:disabled { color: var(--muted); opacity: .65; cursor: default; }
+  button.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; }
+  button.link:hover { text-decoration: underline; }
+  select, .f input[type=text] { padding: 0 9px; max-width: 100%; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 18px 0; }
+  header h1 { font-size: 19px; line-height: 1.2; margin: 0; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  header > div:first-child { flex: 1 1 300px; }
+
+  .menu { position: relative; }
+  .pop { position: absolute; z-index: 9; top: 41px; right: 0; min-width: 230px; max-height: 60svh; overflow: auto; padding: 6px;
+    background: var(--field); border: 1px solid var(--bd); border-radius: 9px; box-shadow: 0 10px 28px rgb(0 0 0 / .18); }
+  .pop > button { display: block; width: 100%; height: auto; padding: 8px 10px; border: 0; text-align: left; background: none; }
+  .pop > button small { display: block; font-weight: 400; color: var(--muted); }
+  .pop > button:hover:enabled, .pop label:hover { background: var(--panel); }
+  .pop .act { display: flex; gap: 14px; padding: 5px 8px 9px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  .pop label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+
+  /* pannello di estrazione: aperto solo quando serve */
+  #gen { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; margin: 12px 18px 0; padding: 12px 14px;
+    background: var(--panel); border: 1px solid var(--bd); border-radius: 9px; }
+  .f { display: flex; flex-direction: column; gap: 5px; border: 0; margin: 0; padding: 0; }
+  .f > .cap { font-size: 13px; font-weight: 600; color: var(--muted); padding: 0; }
+  .row { display: flex; align-items: center; gap: 16px; min-height: 36px; }
+  .row label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  #genera { margin-left: auto; }
+
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 18px 8px; }
+  #search { flex: 1 1 260px; padding: 0 11px; }
+  .filters { display: contents; }
+  .filters select.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #toggleFilters { display: none; }
+
+  .info { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: center; padding: 0 18px 8px; font-size: 13px; color: var(--muted); min-height: 28px; }
+  #count { color: var(--ink); font-weight: 600; }
+  #status:empty { display: none; }
+  #status.error { color: var(--bad); font-weight: 600; }
+  #dirty { margin-left: auto; display: flex; gap: 12px; align-items: center; color: var(--ink); }
+  #dirty::before { content: ""; width: 9px; height: 9px; margin-right: -5px; border-radius: 50%; background: var(--edit-bd); }
+
   .wrap { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--bd); }
-  table { border-collapse: collapse; width: max-content; min-width: 100%; }
-  th { position: sticky; top: 0; background: #eef1f5; text-align: left; padding: 7px 8px;
-       font-size: 11px; text-transform: uppercase; color: #475467; white-space: nowrap;
-       cursor: pointer; user-select: none; border-bottom: 1px solid var(--bd); }
-  th:hover { background: #e5e9ef; }
-  td { border-bottom: 1px solid #eef0f3; padding: 0; }
-  td.c-bool { text-align: center; padding: 4px; min-width: 90px; }
-  td input[type=text], td select { width: 100%; border: 0; padding: 6px 9px;
-       background: transparent; font: inherit; color: inherit; }
-  td select { cursor: pointer; }
-  td input:focus, td select:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff; }
-  td input.bad, td input.bad:focus { outline: 2px solid #d92d20; outline-offset: -2px; background: #fef3f2; }
-  /* campi immutabili */
-  td input[readonly] { color: var(--muted); cursor: default; }
-  td input[readonly]:focus { outline: none; background: transparent; }
-  td.c-bool input:disabled { cursor: default; }
-  /* larghezze per colonna: tabella più larga, scroll orizzontale */
-  td > input[type=text], td > select { min-width: 150px; }
-  td[data-k="denominazione_estesa"] > input[type=text], td[data-k="denominazione"] > input[type=text],
-  td[data-k="indirizzo"] > input[type=text],
-  td[data-k="istituto_riferimento"] > input[type=text] { min-width: 340px; }
-  td[data-k="grado"] > input[type=text] { min-width: 280px; }
-  td[data-k="comune"] > input[type=text], td[data-k="email"] > input[type=text],
-  td[data-k="sito_web"] > input[type=text] { min-width: 230px; }
-  td[data-k="provincia"] > input[type=text] { min-width: 170px; }
-  td[data-k="regione"] > select, td[data-k="livello"] > select { min-width: 170px; }
+  table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+  th { position: sticky; top: 0; z-index: 2; background: var(--panel); text-align: left; padding: 0; border-bottom: 1px solid var(--bd); white-space: nowrap; }
+  th button { width: 100%; height: 34px; padding: 0 9px; border: 0; border-radius: 0; background: none; font-size: 13px; color: var(--muted); }
+  th button:hover:enabled, th[aria-sort] button { color: var(--ink); }
+  th button:focus-visible { outline-offset: -2px; }
+  td { border-bottom: 1px solid var(--line); padding: 0; background: var(--bg); }
+  tbody tr:hover td { background: var(--panel); }
+  td.txt { padding: 0 9px; color: var(--muted); }
+  td input, td select { width: 100%; height: 33px; border: 0; border-radius: 0; padding: 0 9px; background: transparent; font: inherit; color: inherit; text-overflow: ellipsis; }
+  td input:hover:not([readonly]), td select:hover { box-shadow: inset 0 0 0 1px var(--bd); }
+  td input:focus, td select:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--field); }
+  td input[readonly] { color: var(--muted); }
+  td.edited, tbody tr:hover td.edited { background: var(--edit); box-shadow: inset 3px 0 var(--edit-bd); }
+  td input.bad, td input.bad:focus { outline: 2px solid var(--bad); outline-offset: -2px; background: var(--bad-bg); }
+  /* il nome resta visibile scorrendo a destra */
+  th:first-child, td:first-child { position: sticky; left: 0; border-right: 1px solid var(--bd); }
+  th:first-child { z-index: 3; }
+  td:first-child { z-index: 1; font-weight: 600; }
+  .more { display: none; }
+
+  td { min-width: 130px; }
+  td[data-k=denominazione_estesa], td[data-k=denominazione], td[data-k=istituto_riferimento] { min-width: 340px; }
+  td[data-k=indirizzo], td[data-k=grado], td[data-k=email], td[data-k=pec] { min-width: 250px; }
+  td[data-k=sito_web] { min-width: 270px; }
+  td[data-k=comune], td[data-k=provincia], td[data-k=regione] { min-width: 180px; }
+  td[data-k=cap], td[data-k=lat], td[data-k=lon] { min-width: 90px; }
+  .site { display: flex; align-items: center; }
+  .site a { flex: none; padding: 5px 9px; text-decoration: none; font-weight: 600; font-size: 13px; }
+
+  td[data-k=livello] { min-width: 196px; padding: 0 6px; }
+  td[data-k=livello] select { --t: light-dark(#eceff3, #2c323c); height: 25px; width: auto; max-width: 184px; border-radius: 13px; padding: 0 6px;
+    font-size: 13px; background: var(--t); cursor: pointer; }
+  select[data-v=infanzia] { --t: light-dark(#ffe3ec, #55283a) !important; }
+  select[data-v=primaria] { --t: light-dark(#ffeccc, #51390f) !important; }
+  select[data-v=secondaria-i] { --t: light-dark(#d9f2e3, #1b4532) !important; }
+  select[data-v=secondaria-ii] { --t: light-dark(#dbe8ff, #213f73) !important; }
+  select[data-v=comprensivo] { --t: light-dark(#ebe2fb, #43306a) !important; }
+
+  #empty { padding: 56px 18px; text-align: center; color: var(--muted); }
+  #empty strong { display: block; font-size: 17px; color: var(--ink); margin-bottom: 4px; }
+  #empty button { margin-top: 14px; }
+
+  @media (max-width: 760px) {
+    header { padding: 12px 14px 0; }
+    header > div:first-child { flex-basis: 100%; }
+    header h1 { font-size: 18px; }
+    button:not(.link, th button), summary, .f input[type=text], .bar select, #gen select, #search { height: 44px; }
+    #search, select, td input, .f input[type=text] { font-size: 16px; }
+    #gen { margin: 10px 14px 0; max-height: 55svh; overflow: auto; }
+    #gen .f, #genera { width: 100%; justify-content: center; }
+    .bar { padding: 10px 14px 8px; }
+    #search { flex: 1 1 0; width: 0; }
+    #toggleFilters { display: inline-flex; }
+    .filters { display: none; }
+    .filters.open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+    .filters .menu { display: none; }   /* le colonne non hanno senso nelle schede */
+    .info { padding: 0 14px 8px; }
+    .pop { right: auto; left: 0; top: 49px; }
+
+    table, tbody { display: block; width: 100%; }
+    thead { display: none; }
+    tr { display: block; padding: 6px 14px 8px; border-bottom: 1px solid var(--bd); }
+    tbody tr td, tbody tr:hover td { background: none; }
+    td, td:first-child { display: none; position: static; min-width: 0 !important; border: 0; font-weight: 400; }
+    td[data-k=denominazione_estesa], td[data-k=livello], td[data-k=indirizzo], td[data-k=comune], tr.open td { display: flex; align-items: center; }
+    td::before { content: attr(data-l); flex: 0 0 92px; font-size: 13px; color: var(--muted); }
+    td[data-k=denominazione_estesa]::before { display: none; }
+    td.txt, td[data-k=livello] { padding: 0; min-height: 34px; }
+    td input { height: 32px; padding: 0 6px; min-width: 0; }
+    td[data-k=denominazione_estesa] input { font-weight: 700; padding: 0; }
+    td.txt { color: var(--ink); }
+    td.txt::before { margin-right: 6px; }
+    td[data-k=livello] select { height: 28px; font-size: 16px; border-radius: 14px; margin-left: 2px; max-width: 225px; }
+    .site { flex: 1; min-width: 0; }
+    td .more { display: inline-flex; flex: none; margin: -4px -8px -4px 4px; padding: 0 8px; border: 0; background: none; color: var(--accent); font-size: 14px; }
+    td.edited, tbody tr:hover td.edited { background: var(--edit); box-shadow: inset 3px 0 var(--edit-bd); }
+  }
 </style>
 
 <header>
-  <h1>Istituti scolastici italiani</h1>
-  <p>Dati ufficiali del Ministero (dati.istruzione.it). Genera l'estrazione, filtra e ordina, modifica in tabella, salva.</p>
+  <div>
+    <h1>Istituti scolastici italiani</h1>
+    <p id="intro">Dati ufficiali del Ministero (dati.istruzione.it)</p>
+  </div>
+  <button id="toggleGen" aria-expanded="false" aria-controls="gen">Nuova estrazione</button>
+  <details class="menu">
+    <summary>Esporta</summary>
+    <div class="pop">
+      <button id="csv" disabled>CSV per Excel<small>Le righe filtrate, con tutte le colonne</small></button>
+      <button id="geojson" disabled>GeoJSON per mappe<small>Solo le righe filtrate con coordinate</small></button>
+    </div>
+  </details>
+  <button id="salva" disabled>Salva</button>
 </header>
 
 <!-- opzioni di ESTRAZIONE (lato server: cosa scaricare) -->
-<div class="bar gen">
-  <span class="tag">Genera</span>
-  <div class="f">
-    <span class="cap">Sorgenti</span>
+<section id="gen" aria-label="Nuova estrazione" hidden>
+  <fieldset class="f">
+    <legend class="cap">Scuole</legend>
     <div class="row">
       <label><input type="checkbox" id="statali" checked> statali</label>
       <label><input type="checkbox" id="paritarie" checked> paritarie</label>
     </div>
+  </fieldset>
+  <label class="f"><span class="cap">Regione</span><select id="regione"><option value="">Tutte</option></select></label>
+  <label class="f"><span class="cap">Provincia</span><input type="text" id="provincia" placeholder="es. ANCONA"></label>
+  <label class="f"><span class="cap">Livello</span><select id="livello"></select></label>
+  <div class="f"><span class="cap">Coordinate</span>
+    <div class="row"><label><input type="checkbox" id="geocode"> cerca lat/lon (lento)</label></div>
   </div>
-  <div class="f">
-    <span class="cap">Regione</span>
-    <select id="regione"><option value="">Tutte</option></select>
-  </div>
-  <div class="f">
-    <span class="cap">Provincia</span>
-    <input type="text" id="provincia" placeholder="es. ANCONA">
-  </div>
-  <div class="f">
-    <span class="cap">Livello</span>
-    <select id="livello"></select>
-  </div>
-  <div class="f">
-    <span class="cap">Opzioni</span>
-    <div class="row">
-      <label><input type="checkbox" id="geocode"> geocoding <span class="hint">(lat/lon, lento)</span></label>
-    </div>
-  </div>
-  <button id="genera">Genera</button>
-</div>
-
-<div class="split"></div>
+  <button id="genera" class="primary">Genera</button>
+</section>
 
 <!-- FILTRI tabella (lato client: sui dati già caricati) -->
 <div class="bar">
-  <span class="tag">Filtra</span>
-  <div class="f">
-    <span class="cap">Cerca</span>
-    <input type="text" id="search" placeholder="Cerca in tabella…">
-  </div>
-  <div class="f">
-    <span class="cap">Regione</span>
-    <select id="fRegione"><option value="">Tutte</option></select>
-  </div>
-  <div class="f">
-    <span class="cap">Provincia</span>
-    <select id="fProvincia"><option value="">Tutte</option></select>
-  </div>
-  <div class="f">
-    <span class="cap">Livello</span>
-    <select id="fLivello"><option value="">Tutti</option></select>
-  </div>
-  <div class="f">
-    <span class="cap">Tipo</span>
-    <select id="fTipo">
-      <option value="">Tutti</option>
+  <input type="search" id="search" aria-label="Cerca" placeholder="Cerca nome, comune, codice…">
+  <button id="toggleFilters" aria-expanded="false" aria-controls="filters">Filtri</button>
+  <div class="filters" id="filters">
+    <select id="fRegione" aria-label="Regione"><option value="">Tutte le regioni</option></select>
+    <select id="fProvincia" aria-label="Provincia"><option value="">Tutte le province</option></select>
+    <select id="fLivello" aria-label="Livello"><option value="">Tutti i livelli</option></select>
+    <select id="fTipo" aria-label="Tipo">
+      <option value="">Statali e paritarie</option>
       <option value="statali">Statali</option>
       <option value="paritarie">Paritarie</option>
     </select>
-  </div>
-  <div class="f">
-    <span class="cap">Colonne</span>
-    <details class="cols">
-      <summary>scegli… ▾</summary>
-      <div class="cols-menu" id="colsMenu"></div>
-    </details>
-  </div>
-  <div class="row actions">
-    <button class="ghost" id="csv" disabled title="Scarica le righe filtrate, con tutte le colonne">Esporta CSV</button>
-    <button class="ghost" id="geojson" disabled title="Scarica le righe filtrate che hanno le coordinate">Esporta GeoJSON</button>
-    <button class="ghost" id="salva" disabled>Salva nel JSON</button>
+    <details class="menu"><summary>Colonne</summary><div class="pop" id="colsMenu"></div></details>
   </div>
 </div>
 
-<div id="status"></div>
-<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<div class="info">
+  <span id="count"></span>
+  <button id="reset" class="link" hidden>Azzera filtri</button>
+  <span id="status" role="status"></span>
+  <span id="dirty" hidden><span id="dirtyText"></span><button id="undo" class="link">Annulla modifiche</button></span>
+</div>
+<div class="wrap">
+  <table><thead id="thead"></thead><tbody id="tbody"></tbody></table>
+  <div id="empty" hidden></div>
+</div>
 
 <script>
 const REGIONI = ["ABRUZZO","BASILICATA","CALABRIA","CAMPANIA","EMILIA ROMAGNA","FRIULI VENEZIA GIULIA",
   "LAZIO","LIGURIA","LOMBARDIA","MARCHE","MOLISE","PIEMONTE","PUGLIA","SARDEGNA","SICILIA","TOSCANA",
   "TRENTINO-ALTO ADIGE","UMBRIA","VALLE D'AOSTA","VENETO"];
 const LIVELLI = [["","Tutti"],["infanzia","Infanzia"],["primaria","Primaria"],
-  ["secondaria-i","Secondaria I grado"],["secondaria-ii","Secondaria II grado (superiori)"],
-  ["comprensivo","Istituto comprensivo"],["altro","Altro (CPIA, convitti…)"]];
+  ["secondaria-i","Secondaria I grado"],["secondaria-ii","Secondaria II grado"],
+  ["comprensivo","Istituto comprensivo"],["altro","Altro"]];
 const LIV_LABEL = Object.fromEntries(LIVELLI.map(([v, l]) => [v, l]));
 // enum modificabili nelle celle (valori = grafie reali del dato MIUR)
 const LIV_OPTS = LIVELLI.filter(([v]) => v);
@@ -168,30 +226,30 @@ const REGIONI_DATA = ["ABRUZZO","BASILICATA","CALABRIA","CAMPANIA","EMILIA ROMAG
   "TRENTINO-ALTO ADIGE","UMBRIA","VALLE D' AOSTA","VENETO"]
   .map(r => [r, r]);
 
-// colonne curate (extra: nascoste finché non si spunta "tutte le colonne")
+// colonne curate (extra: nascoste di default; geo: visibili solo se ci sono coordinate)
 const COLUMNS = [
-  { k: "denominazione_estesa", label: "Denominazione estesa", wide: true },
-  { k: "denominazione", label: "Denominazione", wide: true },
+  { k: "denominazione_estesa", label: "Nome" },
+  { k: "denominazione", label: "Denominazione MIUR", extra: true },
   { k: "livello", label: "Livello", enum: LIV_OPTS },
-  { k: "grado", label: "Grado" },
+  { k: "grado", label: "Grado", extra: true },
   { k: "comune", label: "Comune" },
   { k: "provincia", label: "Provincia" },
   { k: "regione", label: "Regione", enum: REGIONI_DATA },
-  { k: "indirizzo", label: "Indirizzo", wide: true },
+  { k: "indirizzo", label: "Indirizzo" },
   { k: "cap", label: "CAP" },
   { k: "email", label: "Email" },
   { k: "sito_web", label: "Sito web" },
-  { k: "paritaria", label: "Paritaria", bool: true, ro: true },
+  { k: "paritaria", label: "Tipo", bool: true, ro: true },
   { k: "codice", label: "Codice", ro: true },
-  { k: "lat", label: "Lat", num: true }, { k: "lon", label: "Lon", num: true },
-  { k: "osm_id", label: "OSM" },
-  { k: "geo_precision", label: "Precisione", ro: true },
+  { k: "lat", label: "Lat", num: true, geo: true }, { k: "lon", label: "Lon", num: true, geo: true },
+  { k: "osm_id", label: "OSM", geo: true },
+  { k: "geo_precision", label: "Precisione", geo: true, ro: true },
   { k: "pec", label: "PEC", extra: true },
   { k: "codice_comune", label: "Cod. comune", extra: true, ro: true },
   { k: "area", label: "Area", extra: true, ro: true },
   { k: "caratteristica", label: "Caratteristica", extra: true },
   { k: "codice_istituto_riferimento", label: "Cod. ist. rif.", extra: true, ro: true },
-  { k: "istituto_riferimento", label: "Istituto riferimento", extra: true, wide: true },
+  { k: "istituto_riferimento", label: "Istituto riferimento", extra: true },
   { k: "anno_scolastico", label: "A.S.", extra: true, ro: true },
 ];
 const PAGE = 100;   // righe disegnate per volta: le altre arrivano scorrendo
@@ -200,6 +258,7 @@ const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").repla
 
 let data = [];
 let edits = {};   // modifiche non ancora salvate: {codice: {campo: valore}}
+let before = {};  // valori precedenti alle modifiche in `edits`, per annullarle
 let sortKey = null, sortDir = 1;
 let texts = [];     // testo cercabile di ogni record, calcolato alla prima ricerca
 let order = null;   // indici ordinati per la colonna scelta; null = da ricalcolare
@@ -213,7 +272,8 @@ COLUMNS.forEach(c => { c.visible = !c.extra; });
 REGIONI.forEach(r => $("regione").add(new Option(r, r)));
 LIVELLI.forEach(([v, l]) => $("livello").add(new Option(l, v)));
 
-const setStatus = (m) => { $("status").textContent = m; };
+const setStatus = (m, error) => { $("status").textContent = m; $("status").classList.toggle("error", !!error); };
+const num = (n) => n.toLocaleString("it-IT", { useGrouping: "always" });
 const has = (k) => data.length > 0 && k in data[0];
 
 function visibleCols() {
@@ -224,7 +284,7 @@ function visibleCols() {
 function buildColsMenu() {
   const avail = COLUMNS.filter(c => has(c.k));
   $("colsMenu").innerHTML =
-    `<div class="act"><a data-all="1">tutte</a><a data-all="0">essenziali</a></div>` +
+    `<div class="act"><button class="link" data-all="1">tutte</button><button class="link" data-all="0">essenziali</button></div>` +
     avail.map(c => `<label><input type="checkbox" data-col="${c.k}"${c.visible ? " checked" : ""}> ${c.label}</label>`).join("");
 }
 
@@ -235,14 +295,20 @@ function fillFilter(sel, values, labeler) {
   sel.value = values.includes(keep) ? keep : "";
 }
 
-function distinct(k) {
-  return [...new Set(data.map(r => r[k]).filter(v => v != null))]
+function distinct(k, keep) {
+  return [...new Set((keep ? data.filter(keep) : data).map(r => r[k]).filter(v => v != null))]
     .sort((a, b) => String(a).localeCompare(String(b), "it"));
+}
+
+// solo le province della regione scelta
+function refreshProvinces() {
+  const fr = $("fRegione").value;
+  fillFilter($("fProvincia"), distinct("provincia", fr && (r => r.regione === fr)));
 }
 
 function refreshFilters() {
   fillFilter($("fRegione"), distinct("regione"));
-  fillFilter($("fProvincia"), distinct("provincia"));
+  refreshProvinces();
   fillFilter($("fLivello"), distinct("livello"), v => LIV_LABEL[v] || v);
 }
 
@@ -284,18 +350,24 @@ function sortedIndices() {
 
 function cell(i, c) {
   const v = data[i][c.k];
-  if (c.bool)
-    return `<td data-k="${c.k}" class="c-bool"><input type="checkbox" data-i="${i}" data-c="${c.k}"${v ? " checked" : ""}${c.ro ? " disabled" : ""}></td>`;
+  const edited = edits[data[i].codice] && c.k in edits[data[i].codice] ? " edited" : "";
+  const td = (cls, html) => `<td data-k="${c.k}" data-l="${c.label}" class="${cls}${edited}">${html}</td>`;
+  if (c.bool) return td("txt", v ? "Paritaria" : "Statale");
   if (c.enum) {
     const cur = v == null ? "" : String(v);
     // un valore vuoto o fuori elenco va mostrato com'è, altrimenti il select esibisce la prima voce
     const known = c.enum.some(([ov]) => String(ov) === cur);
     const opts = (known ? "" : `<option value="${attr(cur)}" selected>${attr(cur || "—")}</option>`) + c.enum.map(([ov, ol]) =>
       `<option value="${attr(String(ov))}"${cur === String(ov) ? " selected" : ""}>${attr(ol)}</option>`).join("");
-    return `<td data-k="${c.k}"><select data-i="${i}" data-c="${attr(c.k)}">${opts}</select></td>`;
+    return td("", `<select data-i="${i}" data-c="${c.k}" data-v="${attr(cur)}" aria-label="${c.label}">${opts}</select>`);
   }
   // campi immutabili: input readonly (selezionabile/copiabile ma non modificabile)
-  return `<td data-k="${c.k}"><input type="text" data-i="${i}" data-c="${attr(c.k)}" value="${v == null ? "" : attr(v)}"${c.ro ? " readonly" : ""}></td>`;
+  const input = `<input type="text" data-i="${i}" data-c="${c.k}" aria-label="${c.label}" value="${v == null ? "" : attr(v)}"${c.ro ? " readonly" : ""}>`;
+  if (c.k === "denominazione_estesa") return td("", input + '<button class="more" aria-expanded="false">Dettagli</button>');
+  // il dato è esterno: si apre solo http(s), mai javascript:
+  if (c.k === "sito_web" && /^https?:\/\//i.test(v ?? ""))
+    return td("", `<div class="site">${input}<a href="${attr(v)}" target="_blank" rel="noopener noreferrer">Apri</a></div>`);
+  return td("", input);
 }
 
 function appendRows(count) {
@@ -308,7 +380,7 @@ function appendRows(count) {
 
 function render() {
   $("thead").innerHTML = "<tr>" + visibleCols().map(c =>
-    `<th data-k="${c.k}">${c.label}${sortKey === c.k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`
+    `<th${sortKey === c.k ? ` aria-sort="${sortDir > 0 ? "ascending" : "descending"}"` : ""}><button data-k="${c.k}">${c.label}${sortKey === c.k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</button></th>`
   ).join("") + "</tr>";
 
   rows = filteredIndices();
@@ -317,9 +389,31 @@ function render() {
   wrap.scrollTop = 0;
   appendRows(PAGE);
 
-  setStatus(`${rows.length} istituti` + (rows.length !== data.length ? ` · di ${data.length}` : ""));
-  $("salva").disabled = data.length === 0;
+  setStatus("");
+  $("count").textContent = !data.length ? "" :
+    rows.length === data.length ? `${num(data.length)} istituti` : `${num(rows.length)} istituti su ${num(data.length)}`;
+  let active = 0;
+  FILTERS.forEach(id => { const on = $(id).value !== ""; $(id).classList.toggle("on", on); active += on; });
+  $("toggleFilters").textContent = active ? `Filtri (${active})` : "Filtri";
+  $("reset").hidden = !active && !$("search").value;
+  document.querySelector("table").hidden = !rows.length;
+  $("empty").hidden = rows.length > 0;
+  if (!rows.length) $("empty").innerHTML = data.length
+    ? '<strong>Nessun istituto trovato</strong>Prova con meno parole o togli qualche filtro.<br><button data-do="reset">Azzera filtri</button>'
+    : '<strong>Nessun dato</strong>Scegli cosa scaricare in "Nuova estrazione", poi premi Genera.';
+  showDirty();
   $("csv").disabled = $("geojson").disabled = rows.length === 0;
+}
+
+const FILTERS = ["fRegione", "fProvincia", "fLivello", "fTipo"];
+
+// quante modifiche aspettano di essere salvate
+function showDirty() {
+  const n = Object.values(edits).reduce((sum, e) => sum + Object.keys(e).length, 0);
+  $("dirty").hidden = !n || !canSave;
+  $("dirtyText").textContent = n === 1 ? "1 modifica da salvare" : `${num(n)} modifiche da salvare`;
+  $("salva").disabled = !n;
+  $("salva").classList.toggle("primary", n > 0);
 }
 
 // avvicinandosi al fondo si aggiungono altre righe
@@ -348,6 +442,10 @@ function load(records) {
     if (!("geo_precision" in r)) r.geo_precision = null;
   });
   sortKey = null;
+  // le coordinate occupano spazio solo se ce ne sono
+  const located = data.some(r => r.lat != null);
+  COLUMNS.forEach(c => { if (c.geo) c.visible = located; });
+  $("toggleGen").setAttribute("aria-expanded", String(!($("gen").hidden = data.length > 0 || !canSave)));
   refreshFilters();
   buildColsMenu();
   render();
@@ -367,9 +465,9 @@ function onEdit(e) {
   const t = e.target;
   if (t.dataset.i == null) return;
   const rec = data[t.dataset.i], k = t.dataset.c;
+  const old = rec[k], oldPrecision = rec.geo_precision;
   const col = COLUMNS.find((c) => c.k === k);
-  if (t.type === "checkbox") rec[k] = t.checked;
-  else if (t.tagName === "SELECT") rec[k] = t.value === "" ? null : t.value;
+  if (t.tagName === "SELECT") rec[k] = t.value === "" ? null : t.value;
   else if (col && col.num) {
     const s = t.value.trim().replace(",", "."), n = Number(s);   // anche "43,61"
     const bad = isNaN(n) || Math.abs(n) > (k === "lat" ? 90 : 180);
@@ -379,9 +477,20 @@ function onEdit(e) {
     rec[k] = s === "" ? null : n;
   }
   else rec[k] = t.value === "" ? null : t.value;
-  (edits[rec.codice] = edits[rec.codice] || {})[k] = rec[k];
+  if (rec[k] === old) return;   // "input" e "change" arrivano entrambi
+  const was = before[rec.codice] ??= {};
+  if (!(k in was)) was[k] = old;
+  if (col && col.num && !("geo_precision" in was)) was.geo_precision = oldPrecision;
+  const mine = edits[rec.codice] ??= {};
+  if (rec[k] === was[k]) delete mine[k]; else mine[k] = rec[k];   // rimesso com'era: non è una modifica
+  if (!Object.keys(mine).length) delete edits[rec.codice];
+  t.closest("td").classList.toggle("edited", rec[k] !== was[k]);
+  if (t.tagName === "SELECT") t.dataset.v = t.value;
+  setStatus("");
+  showDirty();
   if (col && col.num) {
-    markManual(rec, edits[rec.codice]);
+    const moved = edits[rec.codice] && ("lat" in edits[rec.codice] || "lon" in edits[rec.codice]);
+    if (moved) markManual(rec, edits[rec.codice]); else rec.geo_precision = was.geo_precision;
     const shownPrecision = t.closest("tr").querySelector('[data-c="geo_precision"]');
     if (shownPrecision) shownPrecision.value = rec.geo_precision ?? "";
   }
@@ -392,8 +501,32 @@ $("tbody").addEventListener("input", onEdit);   // input di testo
 $("tbody").addEventListener("change", onEdit);  // select
 
 // i filtri client ridisegnano soltanto
-["fRegione", "fProvincia", "fLivello", "fTipo"].forEach(id =>
-  $(id).addEventListener("input", render));
+$("fRegione").addEventListener("input", refreshProvinces);
+FILTERS.forEach(id => $(id).addEventListener("input", render));
+const resetFilters = () => { ["search", ...FILTERS].forEach(id => { $(id).value = ""; }); refreshProvinces(); render(); };
+$("reset").addEventListener("click", resetFilters);
+$("empty").addEventListener("click", (e) => { if (e.target.dataset.do === "reset") resetFilters(); });
+
+const toggle = (button, open) => button.setAttribute("aria-expanded", String(open));
+$("toggleGen").addEventListener("click", (e) => { $("gen").hidden = !$("gen").hidden; toggle(e.currentTarget, !$("gen").hidden); });
+$("toggleFilters").addEventListener("click", (e) => toggle(e.currentTarget, $("filters").classList.toggle("open")));
+$("tbody").addEventListener("click", (e) => {   // su telefono: tutti i campi della scheda
+  if (e.target.className !== "more") return;
+  const open = e.target.closest("tr").classList.toggle("open");
+  e.target.setAttribute("aria-expanded", String(open));
+  e.target.textContent = open ? "Chiudi" : "Dettagli";
+});
+// i menu si chiudono cliccando fuori o con Esc
+const closeMenus = (except) => document.querySelectorAll(".menu[open]").forEach(m => { if (m !== except) m.open = false; });
+document.addEventListener("click", (e) => closeMenus(e.target.closest(".menu")));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+
+$("undo").addEventListener("click", () => {
+  data.forEach((r, i) => { if (before[r.codice]) { Object.assign(r, before[r.codice]); delete texts[i]; } });
+  edits = {}; before = {}; order = null;
+  render();
+  setStatus("Modifiche annullate");
+});
 let typing;
 $("search").addEventListener("input", () => {   // si cerca quando ci si ferma, non a ogni tasto
   clearTimeout(typing);
@@ -408,7 +541,8 @@ $("colsMenu").addEventListener("change", (e) => {
 $("colsMenu").addEventListener("click", (e) => {
   const all = e.target.dataset.all;
   if (all == null) return;
-  COLUMNS.forEach(c => { c.visible = all === "1" ? true : !c.extra; });
+  const located = data.some(r => r.lat != null);
+  COLUMNS.forEach(c => { c.visible = all === "1" || (!c.extra && (!c.geo || located)); });
   buildColsMenu();
   render();
 });
@@ -447,7 +581,7 @@ function download(name, type, text) {
 
 $("csv").addEventListener("click", () => {
   download("istituti.csv", "text/csv;charset=utf-8", toCsv(rows.map(i => data[i])));
-  setStatus(`Esportati ${rows.length} istituti in CSV`);
+  setStatus(`Esportati ${num(rows.length)} istituti in CSV`);
 });
 
 $("geojson").addEventListener("click", () => {
@@ -455,14 +589,17 @@ $("geojson").addEventListener("click", () => {
   if (!points.length) return setStatus("Nessuna delle righe filtrate ha le coordinate: servono per il GeoJSON (opzione geocoding).");
   download("istituti.geojson", "application/geo+json", toGeojson(points));
   const skipped = rows.length - points.length;
-  setStatus(`Esportati ${points.length} istituti in GeoJSON` + (skipped ? ` · ${skipped} esclusi perché senza coordinate` : ""));
+  setStatus(`Esportati ${num(points.length)} istituti in GeoJSON` + (skipped ? ` · ${num(skipped)} esclusi perché senza coordinate` : ""));
 });
 
 const hasEdits = () => Object.keys(edits).length > 0;
 let canSave = true;   // falso su GitHub Pages, dove non c'è un server
 window.addEventListener("beforeunload", (e) => { if (canSave && hasEdits()) e.preventDefault(); });
 // rimette tra le modifiche da salvare quelle tolte prima di una richiesta fallita
-const restoreEdits = (old) => { for (const c in old) edits[c] = { ...old[c], ...edits[c] }; };
+const restoreEdits = (old, was) => {
+  for (const c in old) edits[c] = { ...old[c], ...edits[c] };
+  for (const c in was) before[c] = { ...before[c], ...was[c] };
+};
 
 $("genera").addEventListener("click", async () => {
   if (hasEdits() && !confirm("Ci sono modifiche non salvate: generando ora andranno perse. Continuare?")) return;
@@ -471,8 +608,8 @@ $("genera").addEventListener("click", async () => {
     regione: $("regione").value, provincia: $("provincia").value.trim(),
     livello: $("livello").value, geocode: $("geocode").checked,
   };
-  const discarded = edits;
-  edits = {};
+  const discarded = edits, discardedBefore = before;
+  edits = {}; before = {};
   $("genera").disabled = true;
   setStatus(opts.geocode ? "Estrazione + geocoding in corso… può richiedere parecchi minuti."
                          : "Estrazione in corso…");
@@ -492,8 +629,8 @@ $("genera").addEventListener("click", async () => {
     clearInterval(poll);
     load(j.records);
   } catch (err) {
-    restoreEdits(discarded);
-    setStatus("Errore: " + err.message);
+    restoreEdits(discarded, discardedBefore);
+    setStatus("Errore: " + err.message, true);
   } finally {
     clearInterval(poll);
     $("genera").disabled = false;
@@ -503,31 +640,35 @@ $("genera").addEventListener("click", async () => {
 $("salva").addEventListener("click", async () => {
   $("salva").disabled = true;
   setStatus("Salvataggio…");
-  const sent = edits;
-  edits = {};   // ciò che si modifica durante il salvataggio resta da salvare
+  const sent = edits, sentBefore = before;
+  edits = {}; before = {};   // ciò che si modifica durante il salvataggio resta da salvare
   try {
     const res = await fetch("/save", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent),
     });
     const j = await res.json();
     if (!res.ok) throw new Error(j.error || "errore");
-    setStatus(`Salvate le modifiche a ${j.count} istituti`);
+    document.querySelectorAll("td.edited").forEach(td => {   // resta evidenziato ciò che è cambiato nel frattempo
+      const f = td.querySelector("[data-i]"), e = edits[data[f.dataset.i].codice];
+      if (!e || !(f.dataset.c in e)) td.classList.remove("edited");
+    });
+    setStatus(j.count === 1 ? "Salvate le modifiche a 1 istituto" : `Salvate le modifiche a ${num(j.count)} istituti`);
   } catch (err) {
-    restoreEdits(sent);
-    setStatus("Errore: " + err.message);
+    restoreEdits(sent, sentBefore);
+    setStatus("Errore: " + err.message, true);
   } finally {
-    $("salva").disabled = false;
+    showDirty();
   }
 });
 
 // carica un eventuale JSON già generato (path relativo: su GitHub Pages il sito sta sotto /<repo>/)
-fetch("istituti.json").then(r => r.json()).then(d => { if (d.length) load(d); });
+fetch("istituti.json").then(r => r.json()).then(load);
 
 // senza serve.py (GitHub Pages) Genera e Salva non hanno un backend: li nasconde
 fetch("progress").then(r => r.ok || Promise.reject()).catch(() => {
   canSave = false;
-  document.querySelectorAll(".bar.gen, .split, #salva").forEach(el => { el.style.display = "none"; });
-  document.querySelector("header p").innerHTML = "Anteprima su un'estrazione di esempio (Marche): le modifiche in tabella non vengono salvate. " +
+  document.querySelectorAll("#toggleGen, #gen, #salva").forEach(el => { el.style.display = "none"; });
+  $("intro").innerHTML = "Anteprima su un'estrazione di esempio (Marche): le modifiche in tabella non vengono salvate. " +
     'Per generare e salvare: clona <a href="https://github.com/NikoAuso/istituti-scraper">la repo</a> e avvia serve.py.';
 });
 </script>
