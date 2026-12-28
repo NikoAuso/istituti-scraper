@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # aggiorna gli SHA delle action usate nei workflow
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

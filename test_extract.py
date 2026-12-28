@@ -1,5 +1,11 @@
 """Check del normalizzatore/parser/filtri. Nessuna rete. Esegui: python test_extract.py"""
 
+import csv
+import io
+import json
+import tempfile
+from pathlib import Path
+
 import extract
 
 STATALE = {
@@ -19,6 +25,14 @@ PARITARIA = {  # schema ridotto: mancano codice/istituto di riferimento e caratt
     "DESCRIZIONECOMUNE": "GENOVA",
     "DESCRIZIONETIPOLOGIAGRADOISTRUZIONESCUOLA": "SCUOLA PRIMARIA NON STATALE",
 }
+
+
+def csv_text(*rows):
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue()
 
 
 def test_clean():
@@ -99,16 +113,18 @@ def test_loose_match():
     assert extract._loose("PESARO E URBINO", "PESARO")       # provincia parziale
     assert extract._loose("EMILIA ROMAGNA", "emilia romagna")
     assert not extract._loose("MARCHE", "LAZIO")
+    assert extract._loose("VALLE D' AOSTA", "VALLE D'AOSTA")
+    assert extract._loose("PESARO E URBINO", "URBINO")
+    assert extract._loose("ENNA", "enna")
+    assert not extract._loose("RAVENNA", "ENNA")             # solo da inizio parola
+    assert not extract._loose(None, "ENNA")                  # un valore nullo non passa il filtro
 
 
 def test_parse_csv():
-    text = (
-        "CODICESCUOLA,DENOMINAZIONESCUOLA,REGIONE\n"
-        'ANPC010005,"LICEO ""RINALDINI""",MARCHE\n'
-    )
+    text = csv_text(STATALE)
     rows = extract.parse_csv(text, paritaria=False)
     assert len(rows) == 1
-    assert rows[0]["denominazione"] == 'LICEO "RINALDINI"'  # virgolette CSV gestite
+    assert rows[0]["denominazione"] == 'LICEO CLASSICO "RINALDINI"'  # virgolette CSV gestite
     assert rows[0]["regione"] == "MARCHE"
 
 
@@ -123,10 +139,7 @@ def test_load_validazione_input():
 
 
 def test_geocode_errore_rete_non_cachato():
-    import json
     import os
-    import tempfile
-    from pathlib import Path
 
     tmp = os.path.join(tempfile.mkdtemp(), "cache.json")
     record = {"denominazione": None, "denominazione_estesa": "Liceo X",
@@ -142,6 +155,67 @@ def test_geocode_errore_rete_non_cachato():
         assert json.loads(Path(tmp).read_text()) != {}
     finally:
         extract._query = orig
+
+
+def fake_net(rows_by_prefix):
+    """Sostituisce la rete: catalogo con tutti i dataset + un CSV per prefisso."""
+    def get(url, timeout=0):
+        if url == extract.AREA_URL:
+            return " ".join(f"{prefix}20262720260901.csv" for prefix, _, _ in extract.SOURCES)
+        prefix = url.rsplit("/", 1)[-1].rstrip("0123456789.csv")
+        return rows_by_prefix[prefix]
+    return get
+
+
+def test_load_include_province_autonome():
+    aosta = {**STATALE, "REGIONE": "VALLE D' AOSTA", "PROVINCIA": "AOSTA", "CODICESCUOLA": "AOPC01000A"}
+    trento = {**PARITARIA, "REGIONE": "TRENTINO-ALTO ADIGE", "PROVINCIA": "TRENTO", "CODICESCUOLA": "TN1E001001"}
+    orig = extract._get, extract.SOURCES
+    try:
+        extract.SOURCES = [(p, par, 1) for p, par, _ in orig[1]]
+        extract._get = fake_net({
+            "SCUANAGRAFESTAT": csv_text(STATALE), "SCUANAAUTSTAT": csv_text(aosta),
+            "SCUANAGRAFEPAR": csv_text(PARITARIA), "SCUANAAUTPAR": csv_text(trento)})
+        got = {r["codice"]: r["paritaria"] for r in extract.load(log=lambda *a: None)}
+        assert got == {"ANPC010005": False, "AOPC01000A": False, "GE1E02300P": True, "TN1E001001": True}
+        solo = extract.load(paritarie=False, regione="VALLE D'AOSTA", log=lambda *a: None)
+        assert [r["codice"] for r in solo] == ["AOPC01000A"]
+    finally:
+        extract._get, extract.SOURCES = orig
+
+
+def test_file_non_valido_rifiutato():
+    orig = extract._get
+    try:
+        # pagina di errore al posto del CSV, poi CSV giusto ma troncato
+        for body, atteso in (("<html>\n<body>manutenzione</body>\n</html>", "colonne mancanti"),
+                             (csv_text(STATALE), "file incompleto")):
+            extract._get = fake_net({"SCUANAGRAFESTAT": body})
+            try:
+                extract.load(paritarie=False, log=lambda *a: None)
+                assert False, "atteso RuntimeError"
+            except RuntimeError as exc:
+                assert atteso in str(exc)
+    finally:
+        extract._get = orig
+
+
+def test_json_utf8_atomico():
+    path = Path(tempfile.mkdtemp()) / "x.json"
+    extract.write_json(path, {"n": "Ospitalità"})
+    assert "Ospitalità".encode("utf-8") in path.read_bytes()   # UTF-8 anche su Windows
+    assert [p.name for p in path.parent.iterdir()] == ["x.json"]
+    path.write_bytes('{"n": "Ospitalità"}'.encode("cp1252"))   # cache vecchia scritta su Windows
+    assert extract.read_json(path) == {"n": "Ospitalità"}
+
+
+def test_modifiche_riapplicate():
+    path = Path(tempfile.mkdtemp()) / "modifiche.json"
+    assert extract.load_edits(path) == {}
+    extract.write_json(path, {"ANPC010005": {"cap": "00000", "lat": 43.6}, "ALTRO": {"cap": "1"}})
+    records = [extract.normalize(STATALE, False), extract.normalize(PARITARIA, True)]
+    assert extract.apply_edits(records, extract.load_edits(path)) == 1
+    assert (records[0]["cap"], records[0]["lat"], records[1]["cap"]) == ("00000", 43.6, "16151")
 
 
 def test_latest_filename():

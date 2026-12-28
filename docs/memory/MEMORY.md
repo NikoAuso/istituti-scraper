@@ -1,1 +1,1 @@
-- [Stato istituti-scraper](istituti-scraper-state.md) — estrattore open-data MIUR; history purgata e repo pubblica ricreata pulita; revoca chiave Google solo precauzionale — capitolo chiuso
+- [Stato istituti-scraper](istituti-scraper-state.md) — estrattore open-data MIUR

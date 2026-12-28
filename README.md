@@ -10,7 +10,7 @@ produce un **JSON pulito**. CLI + interfaccia web, solo Python standard library.
 
 ## Caratteristiche
 
-- **Fonte ufficiale, diretta** — scarica i CSV del Ministero, nessuno scraping di pagine HTML: copertura nazionale, dato autorevole e stabile.
+- **Fonte ufficiale, diretta** — scarica i CSV del Ministero, nessuno scraping di pagine HTML: copertura nazionale (Valle d'Aosta, Trento e Bolzano comprese), dato autorevole e stabile.
 - **Statali + paritarie**, con filtri per regione, provincia, livello e grado.
 - **Campo `livello` derivato** — riconduce le ~45 etichette grezze MIUR a un livello sintetico, così le superiori sono individuabili nonostante nel dato grezzo siano elencate per tipo (`LICEO SCIENTIFICO`, `IST PROF…`).
 - **Nomi normalizzati** — campo `denominazione_estesa` con sigle espanse (`I.C.`→Istituto Comprensivo, `L.`→Liceo…), leggibile e più adatto alle mappe.
@@ -31,7 +31,8 @@ Scrive `istituti.json` (opzione `-o` per cambiare percorso).
 
 Opzioni: `--statali` / `--paritarie` (senza nessuna delle due = entrambe),
 `--regione`, `--provincia` (nome esteso, es. `ANCONA`), `--livello`,
-`--grado` (match parziale sull'etichetta grezza), `--geocode`, `--cache`, `-o/--output`.
+`--grado` (match parziale sull'etichetta grezza), `--geocode`, `--cache`, `--modifiche`,
+`-o/--output`.
 
 `--livello` accetta: `infanzia`, `primaria`, `secondaria-i`, `secondaria-ii`, `comprensivo`, `altro`.
 
@@ -42,7 +43,10 @@ python serve.py     # apri http://127.0.0.1:8000
 ```
 
 Imposta le opzioni a video, premi **Genera**, modifica i dati direttamente in tabella,
-premi **Salva nel JSON** per riscrivere `istituti.json`. Durante l'estrazione la barra di
+premi **Salva nel JSON** per aggiornare `istituti.json`. Le modifiche sono conservate a parte
+in `modifiche.json`, per codice scuola, e riapplicate a ogni estrazione (anche da riga di
+comando): rigenerare i dati non le cancella. Per tornare al dato ufficiale di una scuola,
+togli la sua voce da quel file. Durante l'estrazione la barra di
 stato mostra l'avanzamento in diretta (utile con il geocoding, che può durare a lungo).
 Il server ascolta solo in locale.
 
@@ -95,8 +99,10 @@ Esempio di un elemento (alcuni campi omessi per brevità):
 
 - La `provincia` usa il **nome esteso** (`ANCONA`, non `AN`); le regioni hanno grafie
   abbreviate (`FRIULI-VENEZIA G.`) — il filtro è tollerante alle varianti.
-- **Valle d'Aosta** e **Trentino-Alto Adige / Bolzano** gestiscono anagrafi proprie e
-  **non sono presenti** nel dataset nazionale.
+- **Valle d'Aosta**, **Trento** e **Bolzano** stanno in dataset separati dello stesso catalogo
+  (`SCUANAAUTSTAT`, `SCUANAAUTPAR`), inclusi automaticamente.
+- Se un file scaricato non ha le colonne attese o ha troppo poche righe, l'estrazione si
+  ferma senza toccare il JSON esistente.
 - `denominazione_estesa` è una normalizzazione euristica (best-effort) di `denominazione`:
   utile per lettura e geocoding, ma la grafia grezza MIUR resta in `denominazione`.
 - Il dato ufficiale non contiene coordinate: `--geocode` le ricava da
@@ -113,6 +119,7 @@ Esempio di un elemento (alcuni campi omessi per brevità):
 
 ```bash
 python test_extract.py
+python test_serve.py
 ```
 
 ## Licenza

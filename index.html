@@ -151,7 +151,7 @@
 <script>
 const REGIONI = ["ABRUZZO","BASILICATA","CALABRIA","CAMPANIA","EMILIA ROMAGNA","FRIULI VENEZIA GIULIA",
   "LAZIO","LIGURIA","LOMBARDIA","MARCHE","MOLISE","PIEMONTE","PUGLIA","SARDEGNA","SICILIA","TOSCANA",
-  "UMBRIA","VENETO"];
+  "TRENTINO-ALTO ADIGE","UMBRIA","VALLE D'AOSTA","VENETO"];
 const LIVELLI = [["","Tutti"],["infanzia","Infanzia"],["primaria","Primaria"],
   ["secondaria-i","Secondaria I grado"],["secondaria-ii","Secondaria II grado (superiori)"],
   ["comprensivo","Istituto comprensivo"],["altro","Altro (CPIA, convitti…)"]];
@@ -159,7 +159,8 @@ const LIV_LABEL = Object.fromEntries(LIVELLI.map(([v, l]) => [v, l]));
 // enum modificabili nelle celle (valori = grafie reali del dato MIUR)
 const LIV_OPTS = LIVELLI.filter(([v]) => v);
 const REGIONI_DATA = ["ABRUZZO","BASILICATA","CALABRIA","CAMPANIA","EMILIA ROMAGNA","FRIULI-VENEZIA G.",
-  "LAZIO","LIGURIA","LOMBARDIA","MARCHE","MOLISE","PIEMONTE","PUGLIA","SARDEGNA","SICILIA","TOSCANA","UMBRIA","VENETO"]
+  "LAZIO","LIGURIA","LOMBARDIA","MARCHE","MOLISE","PIEMONTE","PUGLIA","SARDEGNA","SICILIA","TOSCANA",
+  "TRENTINO-ALTO ADIGE","UMBRIA","VALLE D' AOSTA","VENETO"]
   .map(r => [r, r]);
 
 // colonne curate (extra: nascoste finché non si spunta "tutte le colonne")
@@ -193,6 +194,7 @@ const $ = (id) => document.getElementById(id);
 const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let data = [];
+let edits = {};   // modifiche non ancora salvate: {codice: {campo: valore}}
 let sortKey = null, sortDir = 1;
 
 // visibilità colonne: curate visibili, extra nascoste di default
@@ -300,6 +302,7 @@ function render() {
 
 function load(records) {
   data = records;
+  edits = {};
   data.forEach(r => {
     if (!("denominazione_estesa" in r) || r.denominazione_estesa == null) r.denominazione_estesa = r.denominazione;  // fallback per JSON vecchi
     if (!("lat" in r)) r.lat = null;
@@ -329,8 +332,9 @@ function onEdit(e) {
   const col = COLUMNS.find((c) => c.k === k);
   if (t.type === "checkbox") rec[k] = t.checked;
   else if (t.tagName === "SELECT") rec[k] = t.value === "" ? null : t.value;
-  else if (col && col.num) { const n = parseFloat(t.value); rec[k] = isNaN(n) ? null : n; }
+  else if (col && col.num) { const s = t.value.trim().replace(",", "."), n = Number(s); rec[k] = s === "" || isNaN(n) ? null : n; }  // anche "43,61"
   else rec[k] = t.value === "" ? null : t.value;
+  (edits[rec.codice] = edits[rec.codice] || {})[k] = rec[k];
 }
 $("tbody").addEventListener("input", onEdit);   // input di testo
 $("tbody").addEventListener("change", onEdit);  // select
@@ -352,7 +356,10 @@ $("colsMenu").addEventListener("click", (e) => {
   render();
 });
 
+const hasEdits = () => Object.keys(edits).length > 0;
+
 $("genera").addEventListener("click", async () => {
+  if (hasEdits() && !confirm("Ci sono modifiche non salvate: generando ora andranno perse. Continuare?")) return;
   const opts = {
     statali: $("statali").checked, paritarie: $("paritarie").checked,
     regione: $("regione").value, provincia: $("provincia").value.trim(),
@@ -387,12 +394,21 @@ $("genera").addEventListener("click", async () => {
 $("salva").addEventListener("click", async () => {
   $("salva").disabled = true;
   setStatus("Salvataggio…");
+  const sent = edits;
+  edits = {};   // ciò che si modifica durante il salvataggio resta da salvare
+  const restore = () => {
+    for (const c in sent) edits[c] = { ...sent[c], ...edits[c] };
+  };
   try {
     const res = await fetch("/save", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent),
     });
     const j = await res.json();
-    setStatus(res.ok ? `Salvati ${j.count} istituti in istituti.json` : "Errore: " + j.error);
+    if (!res.ok) throw new Error(j.error || "errore");
+    setStatus(`Salvate le modifiche a ${j.count} istituti`);
+  } catch (err) {
+    restore();
+    setStatus("Errore: " + err.message);
   } finally {
     $("salva").disabled = false;
   }
