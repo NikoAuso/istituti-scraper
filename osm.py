@@ -142,6 +142,13 @@ def _inside(box: list, lat: float, lon: float) -> bool:
     return box[0] <= lat <= box[2] and box[1] <= lon <= box[3]
 
 
+def _cells(box: list):
+    """Le celle da 0,1 gradi coperte dal rettangolo (indice spaziale)."""
+    for y in range(int(box[0] * 10), int(box[2] * 10) + 1):
+        for x in range(int(box[1] * 10), int(box[3] * 10) + 1):
+            yield y, x
+
+
 class Index:
     """Ricerca delle scuole OSM per codice meccanografico e per comune."""
 
@@ -157,6 +164,23 @@ class Index:
         # quante scuole ha il MIUR per (codice_comune, livello), prima di ogni filtro
         self.census = census or Counter()
 
+        self.boxes = defaultdict(list)
+        for code, comune in self.comuni.items():
+            for cell in _cells(comune["box"]):
+                self.boxes[cell].append(code)
+
+    def _belongs(self, code: str, s: dict) -> bool:
+        """I rettangoli dei comuni si sovrappongono: una scuola molto più vicina al centro di
+        un altro comune (meno della metà della distanza) è quasi certamente di quello."""
+        def far(comune: dict) -> float:
+            box = comune["box"]
+            lat, lon = comune["centro"] or ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            return _distance(s, {"lat": lat, "lon": lon})
+        limit = far(self.comuni[code]) / 2
+        return not any(far(self.comuni[other]) < limit
+                       for other in self.boxes[int(s["lat"] * 10), int(s["lon"] * 10)]
+                       if other != code and self.inside(other, s["lat"], s["lon"]))
+
     def inside(self, codice_comune: str | None, lat: float, lon: float) -> bool:
         comune = self.comuni.get(codice_comune)
         return comune is None or _inside(comune["box"], lat, lon)
@@ -170,12 +194,12 @@ class Index:
             found, comune = [], self.comuni.get(code)
             if comune:
                 box, name = comune["box"], words(record["comune"])
-                for y in range(int(box[0] * 10), int(box[2] * 10) + 1):
-                    for x in range(int(box[1] * 10), int(box[3] * 10) + 1):
-                        # il rettangolo sconfina nei comuni vicini: addr:city, se c'è, decide
-                        found += [s for s in self.grid.get((y, x), [])
-                                  if _inside(box, s["lat"], s["lon"])
-                                  and (not s["citta"] or words(s["citta"]) == name)]
+                for cell in _cells(box):
+                    # il rettangolo sconfina nei comuni vicini: addr:city, se c'è, decide
+                    found += [s for s in self.grid.get(cell, [])
+                              if _inside(box, s["lat"], s["lon"])
+                              and (words(s["citta"]) == name if s["citta"]
+                                   else self._belongs(code, s))]
             self._cache[code] = found
         return self._cache[code]
 

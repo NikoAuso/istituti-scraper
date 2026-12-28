@@ -57,6 +57,20 @@ def test_nome():
     assert find(school("SANTA MARIA GORETTI"), poi(1, "Scuola Primaria Santa Maria")) is None
 
 
+def test_comune_confinante():
+    # rettangoli sovrapposti: la scuola è accanto al centro di Falconara, non di Ancona
+    def comune(name, codice, lat, lon):
+        return ({"tags": {"name": name, "ref:catasto": codice}, "bounds": BOX},
+                {"type": "node", "id": 1, "lat": lat, "lon": lon, "tags": {"place": "town", "name": name}})
+    ancona, falconara = comune("Ancona", "A271", 43.6, 13.5), comune("Falconara", "D472", 43.6, 13.65)
+    r = school("RODARI")
+    for lon, city, atteso in ((13.64, {}, None), (13.51, {}, "w1"), (13.64, {"addr_city": "Ancona"}, "w1")):
+        scuola = poi(1, "Scuola Primaria Rodari", lon=lon, **city)
+        data = osm.compact([ancona[0], falconara[0]], [ancona[1], falconara[1], scuola])
+        found = osm.Index(data).find(r)
+        assert (found and found["id"]) == atteso, (lon, city)
+
+
 def test_nome_generico_non_abbina():
     altra = school("SCUOLA DELL'INFANZIA BRUNO MUNARI", "infanzia")
     r = school("SCUOLA DELL'INFANZIA PARITARIA IL QUADRIFOGLIO", "infanzia")
