@@ -7,9 +7,11 @@ venv/
 
 # output e cache generati a runtime
 istituti.json
+*.csv
+*.geojson
 geocache.json
 osm.json
-*.json.tmp
+*.tmp
 
 # modifiche manuali fatte dall'interfaccia (da non cancellare)
 modifiche.json

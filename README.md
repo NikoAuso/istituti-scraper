@@ -6,7 +6,7 @@
 
 Estrae l'anagrafe di **tutte le scuole italiane** dai dati aperti ufficiali del Ministero
 (Portale Unico dei Dati della Scuola, [dati.istruzione.it](https://dati.istruzione.it)) e
-produce un **JSON pulito**. CLI + interfaccia web, solo Python standard library.
+produce un **JSON pulito**, oppure un CSV o un GeoJSON. CLI + interfaccia web, solo Python standard library.
 
 ## Caratteristiche
 
@@ -27,7 +27,12 @@ python extract.py --provincia ANCONA --paritarie             # solo paritarie di
 python extract.py --regione MARCHE --geocode                 # aggiunge lat/lon (OpenStreetMap)
 ```
 
-Scrive `istituti.json` (opzione `-o` per cambiare percorso).
+Scrive `istituti.json` (opzione `-o` per cambiare percorso). Il formato segue l'estensione:
+
+```bash
+python extract.py --regione MARCHE -o marche.csv                  # per Excel
+python extract.py --provincia ANCONA --geocode -o ancona.geojson  # per QGIS, uMap, Leaflet…
+```
 
 Opzioni: `--statali` / `--paritarie` (senza nessuna delle due = entrambe),
 `--regione`, `--provincia` (nome esteso, es. `ANCONA`), `--livello`,
@@ -49,6 +54,21 @@ comando): rigenerare i dati non le cancella. Per tornare al dato ufficiale di un
 togli la sua voce da quel file. Durante l'estrazione la barra di
 stato mostra l'avanzamento in diretta (utile con il geocoding, che può durare a lungo).
 Il server ascolta solo in locale.
+
+I pulsanti **Esporta CSV** e **Esporta GeoJSON** scaricano le righe filtrate, con tutte le colonne e le modifiche
+non ancora salvate.
+
+## CSV e GeoJSON
+
+- Il **CSV** è pensato per Excel in italiano: UTF-8 con BOM, separatore `;`, virgola decimale.
+- I dati arrivano da fonti esterne, quindi nel CSV un valore che Excel eseguirebbe come formula
+  (inizia con `=`, `+`, `-` o `@`) è preceduto da un apostrofo: `-BRANCIFORTI-` diventa
+  `'-BRANCIFORTI-`. La protezione può perdersi se il file viene salvato di nuovo da Excel.
+  Per elaborare i dati con un programma usa il JSON, che non è alterato.
+- Aprendo il CSV con un doppio clic Excel toglie gli zeri iniziali dei CAP (`00100` → `100`). Per
+  tenerli: *Dati → Da testo/CSV* e imposta la colonna come testo.
+- Il **GeoJSON** contiene solo gli istituti con coordinate. Se lo pubblichi, cita OpenStreetMap
+  (vedi [Licenza](#licenza)).
 
 ## Schema del JSON
 
@@ -126,6 +146,7 @@ python test_extract.py
 python test_serve.py
 python test_osm.py
 python test_cleaning.py
+python test_export.py
 ```
 
 ## Licenza
