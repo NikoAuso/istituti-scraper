@@ -25,6 +25,7 @@ from pathlib import Path
 
 import osm
 from cleaning import clean_name, clean_url
+from export import has_point, to_csv, to_geojson
 
 BASE = "https://dati.istruzione.it/opendata/opendata/catalogo/elements1"
 AREA_URL = f"{BASE}/?area=Scuole"
@@ -197,12 +198,27 @@ def read_json(path: str | Path):
         return json.loads(data.decode("cp1252"))
 
 
-def write_json(path: str | Path, value, indent: int | None = None) -> None:
+def write_text(path: str | Path, text: str) -> None:
     """Scrittura UTF-8 atomica: un'interruzione non lascia un file a metà."""
     path = Path(path)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=indent), encoding="utf-8")
+    tmp.write_bytes(text.encode("utf-8"))   # in binario: su Windows non altera gli a capo
     os.replace(tmp, path)
+
+
+def write_json(path: str | Path, value, indent: int | None = None) -> None:
+    write_text(path, json.dumps(value, ensure_ascii=False, indent=indent))
+
+
+def write_output(path: str | Path, records: list[dict]) -> None:
+    """Sceglie il formato dall'estensione: .csv, .geojson, altrimenti JSON."""
+    ext = Path(path).suffix.lower()
+    if ext == ".csv":
+        write_text(path, to_csv(records))
+    elif ext == ".geojson":
+        write_text(path, to_geojson(records))
+    else:
+        write_json(path, records, indent=1)
 
 
 def load_edits(path: str | Path) -> dict:
@@ -414,7 +430,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="file cache di scuole e comuni OpenStreetMap")
     parser.add_argument("--modifiche", default="modifiche.json",
                         help="file con le modifiche manuali da riapplicare")
-    parser.add_argument("-o", "--output", default="istituti.json", help="file JSON di output")
+    parser.add_argument("-o", "--output", default="istituti.json", 
+                        help="file di output; il formato segue l'estensione: .json, .csv o .geojson")
     args = parser.parse_args(argv)
 
     # nessun flag di sorgente => entrambe
@@ -430,8 +447,14 @@ def main(argv: list[str] | None = None) -> int:
     touched = apply_edits(records, load_edits(args.modifiche))
     if touched:
         print(f"Riapplicate le modifiche manuali a {touched} scuole ({args.modifiche})")
-    write_json(args.output, records, indent=1)
-    print(f"Scritti {len(records)} istituti in {args.output}")
+    write_output(args.output, records)
+    count = len(records)
+    if str(args.output).lower().endswith(".geojson"):
+        count = sum(map(has_point, records))
+        if count < len(records):
+            hint = "" if args.geocode else " (le coordinate si aggiungono con --geocode)"
+            print(f"Esclusi {len(records) - count} istituti senza coordinate{hint}")
+    print(f"Scritti {count} istituti in {args.output}")
     return 0
 
 

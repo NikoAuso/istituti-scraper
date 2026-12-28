@@ -25,7 +25,7 @@
   .row label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #344054;
                white-space: nowrap; cursor: pointer; }
   .hint { color: var(--muted); }
-  #genera, #salva { margin-left: auto; }
+  #genera, .actions { margin-left: auto; }
   /* menu selezione colonne */
   .cols { position: relative; }
   .cols > summary { list-style: none; cursor: pointer; height: 34px; display: inline-flex; align-items: center;
@@ -142,7 +142,11 @@
       <div class="cols-menu" id="colsMenu"></div>
     </details>
   </div>
-  <button class="ghost" id="salva" disabled>Salva nel JSON</button>
+  <div class="row actions">
+    <button class="ghost" id="csv" disabled title="Scarica le righe filtrate, con tutte le colonne">Esporta CSV</button>
+    <button class="ghost" id="geojson" disabled title="Scarica le righe filtrate che hanno le coordinate">Esporta GeoJSON</button>
+    <button class="ghost" id="salva" disabled>Salva nel JSON</button>
+  </div>
 </div>
 
 <div id="status"></div>
@@ -312,6 +316,7 @@ function render() {
 
   setStatus(`${rows.length} istituti` + (rows.length !== data.length ? ` · di ${data.length}` : ""));
   $("salva").disabled = data.length === 0;
+  $("csv").disabled = $("geojson").disabled = rows.length === 0;
 }
 
 // avvicinandosi al fondo si aggiungono altre righe
@@ -384,6 +389,51 @@ $("colsMenu").addEventListener("click", (e) => {
   COLUMNS.forEach(c => { c.visible = all === "1" ? true : !c.extra; });
   buildColsMenu();
   render();
+});
+
+// export delle righe filtrate, comprese le modifiche non salvate. Stesse regole di export.py.
+const FORMULA = /(^|[,;])(?=\s*[=+\-@＝＋－＠])/g;   // Excel le eseguirebbe come formule
+
+function csvCell(v) {
+  if (v == null) return "";
+  if (typeof v === "number") return String(v).replace(".", ",");   // Excel italiano vuole la virgola
+  const text = String(v).replace(/[\t\r\n]+/g, " ").trim().replace(FORMULA, "$1'");
+  return /[;"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function toCsv(records) {
+  const fields = Object.keys(records[0]);
+  return "\ufeff" + [fields, ...records.map(r => fields.map(f => r[f]))]
+    .map(line => line.map(csvCell).join(";") + "\r\n").join("");
+}
+
+function toGeojson(records) {
+  return JSON.stringify({ type: "FeatureCollection", features: records.map(({ lat, lon, ...properties }) => ({
+    type: "Feature", id: properties.codice,
+    geometry: { type: "Point", coordinates: [lon, lat] },   // prima la longitudine
+    properties,
+  })) });
+}
+
+function download(name, type, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+$("csv").addEventListener("click", () => {
+  download("istituti.csv", "text/csv;charset=utf-8", toCsv(rows.map(i => data[i])));
+  setStatus(`Esportati ${rows.length} istituti in CSV`);
+});
+
+$("geojson").addEventListener("click", () => {
+  const points = rows.map(i => data[i]).filter(r => r.lat != null && r.lon != null);
+  if (!points.length) return setStatus("Nessuna delle righe filtrate ha le coordinate: servono per il GeoJSON (opzione geocoding).");
+  download("istituti.geojson", "application/geo+json", toGeojson(points));
+  const skipped = rows.length - points.length;
+  setStatus(`Esportati ${points.length} istituti in GeoJSON` + (skipped ? ` · ${skipped} esclusi perché senza coordinate` : ""));
 });
 
 const hasEdits = () => Object.keys(edits).length > 0;
