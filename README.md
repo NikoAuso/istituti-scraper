@@ -1,5 +1,6 @@
 # istituti-scraper
 
+[![Tests](https://github.com/NikoAuso/istituti-scraper/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/NikoAuso/istituti-scraper/actions/workflows/tests.yml)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
@@ -148,6 +149,9 @@ python test_osm.py
 python test_cleaning.py
 python test_export.py
 ```
+
+GitHub Actions li esegue a ogni pull request e a ogni push su `main`, su Linux e Windows, con Python 3.8
+e con l'ultima versione stabile.
 
 ## Licenza
 
