@@ -49,15 +49,16 @@ Opzioni: `--statali` / `--paritarie` (senza nessuna delle due = entrambe),
 python serve.py     # apri http://127.0.0.1:8000
 ```
 
-Imposta le opzioni a video, premi **Genera**, modifica i dati direttamente in tabella,
-premi **Salva nel JSON** per aggiornare `istituti.json`. Le modifiche sono conservate a parte
+In **Nuova estrazione** imposta le opzioni e premi **Genera**, modifica i dati direttamente in tabella
+(le celle cambiate restano evidenziate finché non salvi, **Annulla modifiche** le riporta com'erano),
+premi **Salva** per aggiornare `istituti.json`. Le modifiche sono conservate a parte
 in `modifiche.json`, per codice scuola, e riapplicate a ogni estrazione (anche da riga di
 comando): rigenerare i dati non le cancella, e il geocoding cerca l'indirizzo corretto. Per tornare al dato ufficiale di una scuola,
 togli la sua voce da quel file. Durante l'estrazione la barra di
 stato mostra l'avanzamento in diretta (utile con il geocoding, che può durare a lungo).
 Il server ascolta solo in locale.
 
-I pulsanti **Esporta CSV** e **Esporta GeoJSON** scaricano le righe filtrate, con tutte le colonne e le modifiche
+Il menu **Esporta** (CSV o GeoJSON) scarica le righe filtrate, con tutte le colonne e le modifiche
 non ancora salvate.
 
 ## CSV e GeoJSON
