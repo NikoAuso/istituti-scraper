@@ -125,7 +125,7 @@
     #toggleFilters { display: inline-flex; }
     .filters { display: none; }
     .filters.open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
-    .filters .menu { display: none; }   /* le colonne non hanno senso nelle schede */
+    .filters summary { width: 100%; justify-content: space-between; }   /* le colonne scelte compaiono nei dettagli */
     .info { padding: 0 14px 8px; }
     .pop { right: auto; left: 0; top: 49px; }
 
