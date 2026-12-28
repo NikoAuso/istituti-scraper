@@ -13,8 +13,9 @@ Repo GitHub `NikoAuso/istituti-scraper`. Il 2026-07-25 riscritto completamente d
 - `extract.py` — CLI: scarica statali+paritarie (risolve da solo l'ultimo anno), normalizza in JSON pulito, filtri `--regione/--provincia/--livello/--grado`, `--geocode` opzionale.
 - `osm.py` — scuole e comuni da OpenStreetMap (Overpass, cache 30 giorni) e abbinamento con l'anagrafe; Nominatim solo per gli indirizzi rimasti.
 - `serve.py` — server locale stdlib che pilota l'estrazione da UI e salva le modifiche (guardie Host/Origin anti DNS-rebinding/CSRF).
+- `cleaning.py` — pulizia di nomi (sigle, abbreviazioni) e siti web.
 - `index.html` — tabella editabile a file unico.
-- `test_extract.py`, `test_serve.py`, `test_osm.py` — check offline (verdi).
+- `test_extract.py`, `test_serve.py`, `test_osm.py`, `test_cleaning.py` — check offline (verdi).
 
 **Note sui dati reali** (utili se ci si torna): campo `PROVINCIA` = nome esteso (`ANCONA`, non `AN`); regioni con grafie abbreviate (`FRIULI-VENEZIA G.`) → match tollerante in `extract._loose`; Valle d'Aosta, Trento e Bolzano sono in dataset separati dello stesso catalogo (`SCUANAAUTSTAT`, `SCUANAAUTPAR`); il campo grado grezzo ha ~45 etichette → aggiunto campo derivato `livello` (infanzia/primaria/secondaria-i/secondaria-ii/comprensivo/altro).
 

@@ -54,16 +54,6 @@ def test_normalize_statale():
     assert r["geo_precision"] is None
 
 
-def test_clean_name():
-    assert extract.clean_name('LICEO CLASSICO "M.PAGANO"') == "Liceo Classico M. Pagano"
-    assert extract.clean_name('I.C. "AVENZA G.MENCONI" CARRARA') == "Istituto Comprensivo Avenza G. Menconi Carrara"
-    assert extract.clean_name('S.M.S."SALVATONI" GANDINO') == "Scuola Media Statale Salvatoni Gandino"
-    assert extract.clean_name(None) is None
-    # maiuscola dopo l'apostrofo
-    assert extract.clean_name('I.C. "G. D\'ANNUNZIO"') == "Istituto Comprensivo G. D'Annunzio"
-    assert extract.clean_name("LICEO ARTISTICO SANT'ELPIDIO") == "Liceo Artistico Sant'Elpidio"
-
-
 def test_clean_street():
     for raw, atteso in (("VIA TACCARI26", "VIA TACCARI 26"), ("VIA N. TOMMASEO N.5", "VIA TOMMASEO 5"),
                         ("VIA ROMA, S.N.C.", "VIA ROMA"), ("VIA ROMA SNC", "VIA ROMA"),

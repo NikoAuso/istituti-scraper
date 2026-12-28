@@ -24,6 +24,7 @@ from collections import Counter
 from pathlib import Path
 
 import osm
+from cleaning import clean_name, clean_url
 
 BASE = "https://dati.istruzione.it/opendata/opendata/catalogo/elements1"
 AREA_URL = f"{BASE}/?area=Scuole"
@@ -114,78 +115,6 @@ def livello(grado: str | None) -> str | None:
     return "altro"  # CENTRO TERRITORIALE (CPIA), CONVITTO, EDUCANDATO...
 
 
-# Espansione delle sigle MIUR ricorrenti: rende il nome leggibile e più vicino
-# alla grafia usata in OpenStreetMap (migliora il match del geocoding per nome).
-NAME_ABBREV = {
-    "I.C.": "Istituto Comprensivo", "IST.": "Istituto", "ISTIT.": "Istituto",
-    "I.I.S.": "Istituto Istruzione Superiore",
-    "I.I.S.S.": "Istituto Istruzione Secondaria Superiore",
-    "I.S.I.S.": "Istituto Statale Istruzione Superiore",
-    "I.S.I.S.S.": "Istituto Statale Istruzione Secondaria Superiore",
-    "I.T.": "Istituto Tecnico", "I.T.C.": "Istituto Tecnico Commerciale",
-    "I.T.C.G.": "Istituto Tecnico Commerciale e Geometri",
-    "I.T.G.": "Istituto Tecnico Geometri", "I.T.I.": "Istituto Tecnico Industriale",
-    "I.T.I.S.": "Istituto Tecnico Industriale", "I.T.E.": "Istituto Tecnico Economico",
-    "I.T.T.": "Istituto Tecnico Tecnologico", "I.P.": "Istituto Professionale",
-    "I.P.S.": "Istituto Professionale",
-    "I.P.S.I.A.": "Istituto Professionale Industria e Artigianato",
-    "I.P.S.E.O.A.": "Istituto Professionale Enogastronomia e Ospitalità",
-    "I.P.S.S.": "Istituto Professionale Servizi Sociali",
-    "L.S.": "Liceo Scientifico", "L.C.": "Liceo Classico", "L.A.": "Liceo Artistico",
-    "L.S.U.": "Liceo Scienze Umane", "S.M.S.": "Scuola Media Statale", "S.M.": "Scuola Media",
-    "D.D.": "Direzione Didattica", "C.D.": "Circolo Didattico",
-    "C.P.I.A.": "Centro Provinciale Istruzione Adulti",
-    "PROF.": "Professionale", "SEC.": "Secondaria", "NAZ.": "Nazionale", "STAT.": "Statale",
-    "OMNICOMPR.": "Omnicomprensivo", "COMPR.": "Comprensivo", "CONV.": "Convitto",
-}
-# stesse sigle senza punti (IC, ITIS, ISIS...); si escludono le 2-lettere ambigue
-# (LA articolo, LC/LS/SM/IT/IP troppo corte) per non espandere parole comuni.
-_AMBIGUOUS_NODOT = {"LA", "LC", "LS", "LSU", "SM", "IT", "IP"}
-NAME_ABBREV_NODOT = {k.replace(".", ""): v for k, v in NAME_ABBREV.items()
-                     if k.replace(".", "") not in _AMBIGUOUS_NODOT}
-# particelle che restano minuscole nel title-case italiano
-_LOWER = {"di", "del", "della", "dei", "delle", "dello", "degli", "e", "da", "in", "a", "per"}
-
-
-_ROMAN = re.compile(r"X{0,3}(IX|IV|V?I{0,3})")
-
-
-def _is_roman(w: str) -> bool:
-    u = w.upper()
-    return bool(u) and set(u) <= {"I", "V", "X"} and _ROMAN.fullmatch(u) is not None
-
-
-def _titlecase_it(s: str) -> str:
-    out = []
-    for i, w in enumerate(s.split(" ")):
-        if not w:
-            out.append(w)
-        elif _is_roman(w):
-            out.append(w.upper())                         # numeri romani: 'II', non 'Ii'
-        elif i and w.lower() in _LOWER:
-            out.append(w.lower())
-        else:
-            t = w[:1].upper() + w[1:].lower()
-            # maiuscola dopo l'apostrofo: D'Annunzio, Sant'Elpidio, Dell'Aquila
-            out.append(re.sub(r"'(\w)", lambda m: "'" + m.group(1).upper(), t))
-    return " ".join(out)
-
-
-def clean_name(den: str | None) -> str | None:
-    """Nome leggibile e normalizzato: toglie virgolette, espande le sigle, separa le
-    iniziali attaccate ('M.PAGANO' -> 'M. Pagano'), title-case."""
-    if not den:
-        return None
-    s = re.sub(r'["“”]', " ", den.strip())
-    # "L." davanti al tipo di liceo = Liceo (le iniziali di nome proprio restano intatte)
-    s = re.sub(r"\bL\.?\s*(?=(?:SCIENTIF|CLASSIC|ARTISTIC|LINGUISTIC|MUSICAL|COREUTIC|SCIENZE))",
-               "Liceo ", s, flags=re.I)
-    s = " ".join(NAME_ABBREV.get(t.upper(), NAME_ABBREV_NODOT.get(t.upper(), t))
-                 for t in s.split())                                  # espandi sigle (con/senza punti)
-    s = re.sub(r"\b([A-Za-z])\.(?=[A-Za-z])", r"\1. ", s)             # "M.PAGANO" -> "M. PAGANO"
-    return _titlecase_it(re.sub(r"\s+", " ", s).strip())
-
-
 STREET_ABBREV = {"V.LE": "VIALE", "P.ZZA": "PIAZZA", "P.LE": "PIAZZALE", "C.SO": "CORSO",
                  "C.DA": "CONTRADA", "L.GO": "LARGO", "STR.": "STRADA"}
 
@@ -204,6 +133,7 @@ def clean_street(indirizzo: str | None) -> str | None:
 def normalize(row: dict, paritaria: bool) -> dict:
     record = {field: clean(row.get(col)) for col, field in FIELD_MAP.items()}
     record["denominazione_estesa"] = clean_name(record["denominazione"])
+    record["sito_web"] = clean_url(record["sito_web"])
     record["livello"] = livello(record["grado"])
     record["paritaria"] = paritaria
     record["lat"] = None  # geo sempre presenti; valorizzati da geocode()
