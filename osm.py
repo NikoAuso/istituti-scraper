@@ -7,6 +7,7 @@ Dati © OpenStreetMap contributors, licenza ODbL. Solo libreria standard.
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import re
@@ -263,7 +264,7 @@ def _overpass(query: str, user_agent: str, log=print, waits=(15, 30, 30, 60, 60,
             if answer.get("remark"):  # timeout o memoria esaurita: elenco incompleto
                 raise ValueError(answer["remark"])
             return answer["elements"]
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             if isinstance(exc, urllib.error.HTTPError) and exc.code not in (429, 502, 503, 504):
                 raise RuntimeError(f"OpenStreetMap ha rifiutato la richiesta: {exc}") from exc
             if wait is None:
