@@ -23,6 +23,7 @@ def test_sigle():
         ("I.I.S.S MAJORANA", "Istituto Istruzione Secondaria Superiore Majorana"),
         ("LICEO SC. R.MATTIOLI", "Liceo Scientifico R. Mattioli"),
         ("LICEO LING. E SC. UMANE", "Liceo Linguistico e Scienze Umane"),
+        ("LICEO SC. UMANE", "Liceo Scienze Umane"),
         ("S.ANNA", "Sant'Anna"), ("S. CATERINA", "Santa Caterina"), ("S.PAOLO", "San Paolo"),
         # iniziali di persone o luoghi: restano iniziali
         ("S.PERTINI", "S. Pertini"), ("COOP. A R.L.S.", "Cooperativa a R. L. S."),

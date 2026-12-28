@@ -189,13 +189,17 @@ const COLUMNS = [
   { k: "istituto_riferimento", label: "Istituto riferimento", extra: true, wide: true },
   { k: "anno_scolastico", label: "A.S.", extra: true, ro: true },
 ];
-const MAX_ROWS = 1000;
+const PAGE = 100;   // righe disegnate per volta: le altre arrivano scorrendo
 const $ = (id) => document.getElementById(id);
 const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let data = [];
 let edits = {};   // modifiche non ancora salvate: {codice: {campo: valore}}
 let sortKey = null, sortDir = 1;
+let texts = [];     // testo cercabile di ogni record, calcolato alla prima ricerca
+let order = null;   // indici ordinati per la colonna scelta; null = da ricalcolare
+let rows = [];      // indici che passano i filtri, nell'ordine mostrato
+let shown = 0;      // quante righe di `rows` sono già nella tabella
 
 // visibilità colonne: curate visibili, extra nascoste di default
 COLUMNS.forEach(c => { c.visible = !c.extra; });
@@ -237,34 +241,39 @@ function refreshFilters() {
   fillFilter($("fLivello"), distinct("livello"), v => LIV_LABEL[v] || v);
 }
 
-function filteredIndices() {
-  const q = $("search").value.trim().toLowerCase();
-  const fr = $("fRegione").value, fp = $("fProvincia").value, fl = $("fLivello").value, ft = $("fTipo").value;
-  const out = [];
-  for (let i = 0; i < data.length; i++) {
-    const r = data[i];
-    if (fr && r.regione !== fr) continue;
-    if (fp && r.provincia !== fp) continue;
-    if (fl && r.livello !== fl) continue;
-    if (ft === "statali" && r.paritaria) continue;
-    if (ft === "paritarie" && !r.paritaria) continue;
-    if (q && !Object.values(r).join(" ").toLowerCase().includes(q)) continue;  // solo valori, non le chiavi
-    out.push(i);
-  }
-  return out;
+function searchText(i) {
+  // il separatore evita corrispondenze a cavallo di due campi
+  return texts[i] ??= COLUMNS.filter(c => !c.bool).map(c => data[i][c.k] ?? "").join("\n").toLowerCase();
 }
 
-function sortIndices(idx) {
-  if (!sortKey) return idx;
+function filteredIndices() {
+  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);   // tutte, in qualsiasi campo
+  const fr = $("fRegione").value, fp = $("fProvincia").value, fl = $("fLivello").value, ft = $("fTipo").value;
+  return sortedIndices().filter(i => {
+    const r = data[i];
+    if (fr && r.regione !== fr) return false;
+    if (fp && r.provincia !== fp) return false;
+    if (fl && r.livello !== fl) return false;
+    if (ft === "statali" && r.paritaria) return false;
+    if (ft === "paritarie" && !r.paritaria) return false;
+    return words.every(w => searchText(i).includes(w));
+  });
+}
+
+// un solo Collator riusato: localeCompare con opzioni ne crea uno a ogni confronto
+const collator = new Intl.Collator("it", { numeric: true });
+
+function sortedIndices() {
+  if (order) return order;
+  order = data.map((_, i) => i);
+  if (!sortKey) return order;
   const col = COLUMNS.find(c => c.k === sortKey);
-  return idx.sort((a, b) => {
-    const va = data[a][sortKey], vb = data[b][sortKey];
-    if (va == null && vb == null) return 0;
-    if (va == null) return 1;
-    if (vb == null) return -1;
-    const cmp = col && col.num ? va - vb   // confronto numerico vero (localeCompare sbaglia i negativi)
-                               : String(va).localeCompare(String(vb), "it", { numeric: true });
-    return cmp * sortDir;
+  const compare = col && col.num ? (a, b) => a - b : (a, b) => collator.compare(a, b);
+  const keys = data.map(r => r[sortKey] == null || (col && col.num) ? r[sortKey] : String(r[sortKey]));
+  return order.sort((a, b) => {
+    const va = keys[a], vb = keys[b];
+    if (va == null || vb == null) return (va == null) - (vb == null);   // i vuoti sempre in fondo
+    return compare(va, vb) * sortDir;
   });
 }
 
@@ -282,26 +291,39 @@ function cell(i, c) {
   return `<td data-k="${c.k}"><input type="text" data-i="${i}" data-c="${attr(c.k)}" value="${v == null ? "" : attr(v)}"${c.ro ? " readonly" : ""}></td>`;
 }
 
-function render() {
+function appendRows(count) {
   const cols = visibleCols();
-  $("thead").innerHTML = "<tr>" + cols.map(c =>
+  const next = rows.slice(shown, shown + count);
+  $("tbody").insertAdjacentHTML("beforeend",
+    next.map(i => "<tr>" + cols.map(c => cell(i, c)).join("") + "</tr>").join(""));
+  shown += next.length;
+}
+
+function render() {
+  $("thead").innerHTML = "<tr>" + visibleCols().map(c =>
     `<th data-k="${c.k}">${c.label}${sortKey === c.k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`
   ).join("") + "</tr>";
 
-  let idx = sortIndices(filteredIndices());
-  const nFiltered = idx.length;
-  idx = idx.slice(0, MAX_ROWS);
-  $("tbody").innerHTML = idx.map(i => "<tr>" + cols.map(c => cell(i, c)).join("") + "</tr>").join("");
+  rows = filteredIndices();
+  shown = 0;
+  $("tbody").innerHTML = "";
+  wrap.scrollTop = 0;
+  appendRows(PAGE);
 
-  const parts = [`${nFiltered} istituti`];
-  if (nFiltered !== data.length) parts.push(`di ${data.length}`);
-  if (nFiltered > MAX_ROWS) parts.push(`mostrati ${MAX_ROWS} — restringi i filtri`);
-  setStatus(parts.join(" · "));
+  setStatus(`${rows.length} istituti` + (rows.length !== data.length ? ` · di ${data.length}` : ""));
   $("salva").disabled = data.length === 0;
 }
 
+// avvicinandosi al fondo si aggiungono altre righe
+const wrap = document.querySelector(".wrap");
+wrap.addEventListener("scroll", () => {
+  if (shown < rows.length && wrap.scrollTop + wrap.clientHeight > wrap.scrollHeight - 1000) appendRows(PAGE);
+});
+
 function load(records) {
   data = records;
+  texts = [];
+  order = null;
   data.forEach(r => {
     Object.assign(r, edits[r.codice]);   // modifiche fatte mentre l'estrazione era in corso
     if (!("denominazione_estesa" in r) || r.denominazione_estesa == null) r.denominazione_estesa = r.denominazione;  // fallback per JSON vecchi
@@ -321,6 +343,7 @@ $("thead").addEventListener("click", (e) => {
   const k = e.target.dataset.k;
   if (!k) return;
   if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; }
+  order = null;
   render();
 });
 
@@ -335,13 +358,20 @@ function onEdit(e) {
   else if (col && col.num) { const s = t.value.trim().replace(",", "."), n = Number(s); rec[k] = s === "" || isNaN(n) ? null : n; }  // anche "43,61"
   else rec[k] = t.value === "" ? null : t.value;
   (edits[rec.codice] = edits[rec.codice] || {})[k] = rec[k];
+  delete texts[t.dataset.i];
+  if (k === sortKey) order = null;
 }
 $("tbody").addEventListener("input", onEdit);   // input di testo
 $("tbody").addEventListener("change", onEdit);  // select
 
 // i filtri client ridisegnano soltanto
-["search", "fRegione", "fProvincia", "fLivello", "fTipo"].forEach(id =>
+["fRegione", "fProvincia", "fLivello", "fTipo"].forEach(id =>
   $(id).addEventListener("input", render));
+let typing;
+$("search").addEventListener("input", () => {   // si cerca quando ci si ferma, non a ogni tasto
+  clearTimeout(typing);
+  typing = setTimeout(render, 150);
+});
 
 // menu colonne: toggle singolo + scorciatoie tutte/essenziali
 $("colsMenu").addEventListener("change", (e) => {

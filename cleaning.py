@@ -193,12 +193,12 @@ def _expand(token: str, before: str, after: str) -> str | None:
         if before.upper() in _PROF_BEFORE or not after or _PROF_AFTER.match(after):
             return "Professionale"
         return "Prof."
+    if token == "SC." and re.match(r"(UM|APPL|SOC)", after):
+        return "Scienze"
     if before == "Liceo" and token in AFTER_LICEO:
         return AFTER_LICEO[token]
     if before == "Tecnico" and token in AFTER_TECNICO:
         return AFTER_TECNICO[token]
-    if token == "SC." and re.match(r"(UM|APPL|SOC)", after):
-        return "Scienze"
     if token == "S.":
         for names, title in ((_SANTI, "San"), (_SANTE, "Santa"), (_SANT, "Sant'")):
             if after in names:
