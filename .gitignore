@@ -9,5 +9,8 @@ venv/
 istituti.json
 geocache.json
 
+# modifiche manuali fatte dall'interfaccia (da non cancellare)
+modifiche.json
+
 # worktree locali per-task
 worktrees/

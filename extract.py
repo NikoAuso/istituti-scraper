@@ -2,7 +2,8 @@
 """Estrattore dell'anagrafe delle scuole italiane dai dati aperti ufficiali MIUR.
 
 Sorgente: Portale Unico dei Dati della Scuola (https://dati.istruzione.it) —
-dataset "Anagrafe scuole statali" e "Anagrafe scuole paritarie", licenza IODL 2.0.
+dataset "Anagrafe scuole statali" e "Anagrafe scuole paritarie", nazionali e delle
+province autonome (Aosta, Trento, Bolzano), licenza IODL 2.0.
 Nessuno scraping: si scaricano i CSV ufficiali e si normalizzano in un JSON pulito.
 Solo libreria standard, nessuna dipendenza esterna.
 """
@@ -13,6 +14,7 @@ import argparse
 import io
 import csv
 import json
+import os
 import re
 import sys
 import time
@@ -22,9 +24,17 @@ from pathlib import Path
 
 BASE = "https://dati.istruzione.it/opendata/opendata/catalogo/elements1"
 AREA_URL = f"{BASE}/?area=Scuole"
-PAR_LEAF_URL = f"{BASE}/leaf/?datasetId=DS0410SCUANAGRAFEPAR"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = "istituti-scraper/2.0 (+https://github.com/NikoAuso/istituti-scraper)"
+
+# (prefisso del file, paritaria, righe minime). Il minimo è circa metà del dato 2026/27:
+# sotto quella soglia il file è troncato o sbagliato, non un vero calo di scuole.
+SOURCES = [
+    ("SCUANAGRAFESTAT", False, 25000),
+    ("SCUANAAUTSTAT", False, 500),      # Aosta, Trento, Bolzano
+    ("SCUANAGRAFEPAR", True, 5000),
+    ("SCUANAAUTPAR", True, 30),         # Aosta, Trento, Bolzano
+]
 
 # Il MIUR usa "Non Disponibile" (e stringa vuota) come valore nullo.
 NULL_TOKENS = {"", "non disponibile", "-"}
@@ -50,6 +60,16 @@ FIELD_MAP = {
     "SITOWEBSCUOLA": "sito_web",
     "ANNOSCOLASTICO": "anno_scolastico",
 }
+
+# Senza queste colonne (presenti in tutti i dataset) il file non è un'anagrafe utilizzabile.
+REQUIRED_COLUMNS = {
+    "CODICESCUOLA", "DENOMINAZIONESCUOLA", "INDIRIZZOSCUOLA", "DESCRIZIONECOMUNE",
+    "PROVINCIA", "REGIONE", "DESCRIZIONETIPOLOGIAGRADOISTRUZIONESCUOLA",
+}
+
+# Campi che si possono correggere a mano; `codice` identifica la scuola e non si tocca.
+EDITABLE_FIELDS = (set(FIELD_MAP.values()) - {"codice"}) | {
+    "denominazione_estesa", "livello", "lat", "lon", "osm_id"}
 
 
 # --- pure (testabili senza rete) ------------------------------------------
@@ -192,9 +212,13 @@ def _norm(value: str | None) -> str:
 
 def _loose(value: str | None, needle: str) -> bool:
     """Match tollerante alle grafie MIUR: 'FRIULI VENEZIA GIULIA' ~ 'FRIULI-VENEZIA G.',
-    'PESARO' ~ 'PESARO E URBINO'. Confronto per sottostringa sui valori normalizzati."""
+    'PESARO' ~ 'PESARO E URBINO'. Il confronto parte sempre dall'inizio di una parola,
+    altrimenti 'ENNA' troverebbe anche 'RAVENNA'."""
     a, b = _norm(value), _norm(needle)
-    return len(b) >= 3 and (a.startswith(b) or b.startswith(a) or b in a)
+    if not a or len(b) < 3:
+        return False
+    words = re.findall(r"[A-Z0-9]+", (value or "").upper())
+    return b.startswith(a) or any("".join(words[i:]).startswith(b) for i in range(len(words)))
 
 
 def matches(record: dict, regione: str | None, provincia: str | None,
@@ -212,6 +236,10 @@ def matches(record: dict, regione: str | None, provincia: str | None,
 
 def parse_csv(text: str, paritaria: bool) -> list[dict]:
     reader = csv.DictReader(io.StringIO(text))
+    missing = REQUIRED_COLUMNS - set(reader.fieldnames or [])
+    if missing:
+        raise RuntimeError("il file scaricato non è un'anagrafe valida, colonne mancanti: "
+                           + ", ".join(sorted(missing)))
     return [normalize(row, paritaria) for row in reader]
 
 
@@ -220,6 +248,40 @@ def latest_filename(html: str, prefix: str) -> str | None:
     (annoscolastico + data generazione) rende l'ordine lessicale == cronologico."""
     names = re.findall(rf"{prefix}\d+\.csv", html)
     return max(names) if names else None
+
+
+# --- file -----------------------------------------------------------------
+
+def read_json(path: str | Path):
+    data = Path(path).read_bytes()
+    try:
+        return json.loads(data.decode("utf-8"))
+    except UnicodeDecodeError:  # file scritto su Windows da una versione precedente
+        return json.loads(data.decode("cp1252"))
+
+
+def write_json(path: str | Path, value, indent: int | None = None) -> None:
+    """Scrittura UTF-8 atomica: un'interruzione non lascia un file a metà."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=indent), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_edits(path: str | Path) -> dict:
+    """Modifiche manuali: {codice: {campo: valore}}."""
+    return read_json(path) if Path(path).exists() else {}
+
+
+def apply_edits(records: list[dict], edits: dict) -> int:
+    """Riapplica le modifiche manuali ai record. Ritorna quante scuole ha toccato."""
+    touched = 0
+    for record in records:
+        changes = edits.get(record.get("codice"))
+        if changes:
+            record.update(changes)
+            touched += 1
+    return touched
 
 
 # --- rete -----------------------------------------------------------------
@@ -231,19 +293,19 @@ def _get(url: str, timeout: int = 90) -> str:
         return response.read().decode("utf-8-sig", errors="replace")
 
 
-def resolve_urls(statali: bool, paritarie: bool) -> dict:
-    urls = {}
-    if statali:
-        name = latest_filename(_get(AREA_URL), "SCUANAGRAFESTAT")
+def resolve_sources(statali: bool, paritarie: bool) -> list[tuple[str, bool, int]]:
+    """(url, paritaria, righe minime) del file più recente di ogni dataset richiesto."""
+    wanted = [s for s in SOURCES if (paritarie if s[1] else statali)]
+    if not wanted:
+        raise ValueError("nessuna sorgente selezionata: abilitare statali e/o paritarie")
+    catalog = _get(AREA_URL)
+    out = []
+    for prefix, paritaria, min_rows in wanted:
+        name = latest_filename(catalog, prefix)
         if not name:
-            raise RuntimeError("nessun file anagrafe statali trovato nel catalogo MIUR")
-        urls["statali"] = f"{BASE}/{name}"
-    if paritarie:
-        name = latest_filename(_get(PAR_LEAF_URL), "SCUANAGRAFEPAR")
-        if not name:
-            raise RuntimeError("nessun file anagrafe paritarie trovato nel catalogo MIUR")
-        urls["paritarie"] = f"{BASE}/{name}"
-    return urls
+            raise RuntimeError(f"nessun file {prefix} trovato nel catalogo MIUR")
+        out.append((f"{BASE}/{name}", paritaria, min_rows))
+    return out
 
 
 def load(statali: bool = True, paritarie: bool = True, regione: str | None = None,
@@ -251,13 +313,14 @@ def load(statali: bool = True, paritarie: bool = True, regione: str | None = Non
          liv: str | None = None, log=print) -> list[dict]:
     if provincia and len(_norm(provincia)) < 3:
         raise ValueError("provincia troppo corta: usare il nome esteso (es. ANCONA, non AN)")
-    urls = resolve_urls(statali, paritarie)
-    if not urls:
-        raise ValueError("nessuna sorgente selezionata: abilitare statali e/o paritarie")
     records: list[dict] = []
-    for kind, url in urls.items():
-        log(f"Scarico anagrafe {kind}: {url.rsplit('/', 1)[-1]}")
-        rows = parse_csv(_get(url), paritaria=(kind == "paritarie"))
+    for url, paritaria, min_rows in resolve_sources(statali, paritarie):
+        name = url.rsplit("/", 1)[-1]
+        log(f"Scarico {name}")
+        rows = parse_csv(_get(url), paritaria)
+        if len(rows) < min_rows:
+            raise RuntimeError(f"{name} contiene solo {len(rows)} scuole (attese almeno "
+                               f"{min_rows}): file incompleto, estrazione annullata")
         kept = [r for r in rows if matches(r, regione, provincia, grado, liv)]
         log(f"  {len(kept)}/{len(rows)} scuole dopo i filtri")
         records.extend(kept)
@@ -298,13 +361,13 @@ def geocode(records: list[dict], cache_path: str = "geocache.json",
     Cache su disco keyed per query: le run successive saltano il già risolto.
     Rispetta la policy OSM (max 1 req/s)."""
     cache_file = Path(cache_path)
-    cache = json.loads(cache_file.read_text()) if cache_file.exists() else {}
+    cache = read_json(cache_file) if cache_file.exists() else {}
     pending = 0
 
     def flush() -> None:
         nonlocal pending
         if pending:
-            cache_file.write_text(json.dumps(cache, ensure_ascii=False))
+            write_json(cache_file, cache)
             pending = 0
 
     def cached(params: dict) -> list:
@@ -383,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--grado", help="filtra per etichetta grado grezza (match parziale)")
     parser.add_argument("--geocode", action="store_true", help="aggiungi lat/lon via Nominatim")
     parser.add_argument("--cache", default="geocache.json", help="file cache geocoding")
+    parser.add_argument("--modifiche", default="modifiche.json",
+                        help="file con le modifiche manuali da riapplicare")
     parser.add_argument("-o", "--output", default="istituti.json", help="file JSON di output")
     args = parser.parse_args(argv)
 
@@ -396,7 +461,10 @@ def main(argv: list[str] | None = None) -> int:
         "grado": args.grado, "livello": args.livello,
         "geocode": args.geocode, "cache": args.cache,
     })
-    Path(args.output).write_text(json.dumps(records, ensure_ascii=False, indent=1))
+    touched = apply_edits(records, load_edits(args.modifiche))
+    if touched:
+        print(f"Riapplicate le modifiche manuali a {touched} scuole ({args.modifiche})")
+    write_json(args.output, records, indent=1)
     print(f"Scritti {len(records)} istituti in {args.output}")
     return 0
 
