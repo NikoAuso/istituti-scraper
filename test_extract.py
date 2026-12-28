@@ -134,13 +134,13 @@ OSM = {
 }
 
 
-def run_geocode(records, query, tmp):
+def run_geocode(records, query, tmp, **options):
     """geocode() senza rete: dati OSM fissi e risposte Nominatim simulate."""
     orig = extract._query, extract.osm.load
     logs = []
     try:
         extract._query, extract.osm.load = query, lambda *a: OSM
-        extract.geocode(records, cache_path=tmp, pause=0, log=logs.append)
+        extract.geocode(records, cache_path=tmp, pause=0, log=logs.append, **options)
     finally:
         extract._query, extract.osm.load = orig
     return logs
@@ -149,9 +149,10 @@ def run_geocode(records, query, tmp):
 def test_geocode_strada_e_cache():
     tmp = Path(tempfile.mkdtemp()) / "cache.json"
     record = extract.normalize(STATALE, False)
-    run_geocode([record], lambda p: None, tmp)         # errore di rete -> comune, nessuna cache
+    logs = run_geocode([record], lambda p: None, tmp)         # errore di rete -> comune, nessuna cache
     assert (record["geo_precision"], record["lat"]) == ("comune", 43.6)
     assert not tmp.exists()
+    assert "1 ricerche senza risposta" in logs[-1]
     fuori, dentro = {"lat": "45", "lon": "9"}, {"lat": "43.61", "lon": "13.51"}
     run_geocode([record], lambda p: [fuori, dentro], tmp)   # strada omonima fuori comune scartata
     assert (record["geo_precision"], record["lat"]) == ("street", 43.61)
@@ -175,6 +176,80 @@ def test_nominatim_si_ferma():
         assert not calls and all(r["geo_precision"] == "comune" for r in records)
     finally:
         extract.MAX_NOMINATIM = orig
+
+
+def test_strade_interrotte_e_riprese():
+    tmp = Path(tempfile.mkdtemp()) / "cache.json"
+    records = [extract.normalize({**STATALE, "PROVINCIA": p, "INDIRIZZOSCUOLA": f"VIA {i}"}, False)
+               for i, p in enumerate(["B", "A"] * 60)]
+    order = [r["indirizzo"] for r in records]
+    calls = []
+
+    def query(params, stop_at=None):
+        if len(calls) == stop_at:
+            raise KeyboardInterrupt
+        calls.append(params["street"])
+        return [{"lat": "43.61", "lon": "13.51", "display_name": "x" * 500}]
+
+    orig = extract.MAX_NOMINATIM
+    try:
+        extract.MAX_NOMINATIM = 10                     # sopra soglia: si cerca solo con all_streets
+        try:
+            run_geocode(records, lambda p: query(p, 70), tmp, all_streets=True)
+            assert False, "atteso KeyboardInterrupt"
+        except KeyboardInterrupt:
+            pass
+        assert len(extract.read_json(tmp)) == 70       # niente perso, nemmeno l'ultimo lotto
+        assert b"display_name" not in tmp.read_bytes()
+        logs = run_geocode(records, query, tmp, all_streets=True)
+    finally:
+        extract.MAX_NOMINATIM = orig
+    assert len(calls) == len(set(calls)) == 120        # nessuna richiesta ripetuta
+    assert all(int(c.split()[1]) % 2 for c in calls[:60])   # prima tutta la provincia A
+    assert any("indirizzi: 50/50 · provincia 2/2 (B)" in line for line in logs)
+    assert [r["indirizzo"] for r in records] == order
+    assert all(r["geo_precision"] == "street" for r in records)
+
+
+def test_ritmo_nominatim():
+    orig = extract._query, extract.time.sleep
+    sleeps = []
+    try:
+        extract._query, extract.time.sleep = lambda p: None, sleeps.append
+        client = extract.Nominatim(Path(tempfile.mkdtemp()) / "c.json", 1.0, lambda *a: None, (60, 600))
+        for i in range(5):
+            client.search({"street": str(i)})
+        assert sleeps == [1.0, 60, 1.0, 600, 1.0]      # attese crescenti, poi si ferma
+        extract._query = lambda p: []
+        client.failures = 0
+        client.started -= extract.DAY                  # oltre un giorno: 4 richieste al minuto
+        client.search({"street": "x"})
+        assert sleeps[-1] == 15
+
+        def refuse(params):
+            raise extract.Refused("HTTP 429")
+        extract._query = refuse                        # rifiutato: si ferma subito, senza riprovare
+        asked = client.asked
+        client.search({"street": "y"})
+        client.search({"street": "z"})
+        assert client.stopped and client.asked == asked + 1
+    finally:
+        extract._query, extract.time.sleep = orig
+
+
+def test_errori_http_nominatim():
+    orig = extract._get
+    try:
+        for code, refused in ((403, True), (429, True), (503, False), (629, False)):
+            def get(url, timeout=0):
+                raise extract.urllib.error.HTTPError(url, code, "x", {}, io.BytesIO())
+            extract._get = get
+            try:
+                assert extract._query({"q": "x"}) is None and not refused
+            except extract.Refused:
+                assert refused
+    finally:
+        extract._get = orig
 
 
 def fake_net(rows_by_prefix):
