@@ -26,6 +26,7 @@ python extract.py                                            # tutta Italia, sta
 python extract.py --regione MARCHE --livello secondaria-ii   # superiori delle Marche
 python extract.py --provincia ANCONA --paritarie             # solo paritarie di Ancona
 python extract.py --regione MARCHE --geocode                 # aggiunge lat/lon (OpenStreetMap)
+python extract.py --geocode --strade                         # tutta Italia con le strade (ore)
 ```
 
 Scrive `istituti.json` (opzione `-o` per cambiare percorso). Il formato segue l'estensione:
@@ -37,7 +38,7 @@ python extract.py --provincia ANCONA --geocode -o ancona.geojson  # per QGIS, uM
 
 Opzioni: `--statali` / `--paritarie` (senza nessuna delle due = entrambe),
 `--regione`, `--provincia` (nome esteso, es. `ANCONA`), `--livello`,
-`--grado` (match parziale sull'etichetta grezza), `--geocode`, `--cache`, `--osm`, `--modifiche`,
+`--grado` (match parziale sull'etichetta grezza), `--geocode`, `--strade`, `--cache`, `--osm`, `--modifiche`,
 `-o/--output`.
 
 `--livello` accetta: `infanzia`, `primaria`, `secondaria-i`, `secondaria-ii`, `comprensivo`, `altro`.
@@ -136,9 +137,20 @@ Esempio di un elemento (alcuni campi omessi per brevità):
 - Scuole e comuni OSM si scaricano con due richieste a un server Overpass pubblico e restano in
   `osm.json` per 30 giorni. Il server è spesso occupato: il primo scaricamento può richiedere
   diversi minuti.
-- Le strade si cercano solo fino a 2.000 indirizzi per volta, per rispettare la
-  [policy di Nominatim](https://operations.osmfoundation.org/policies/nominatim/): conviene
-  geocodare per provincia. I risultati restano in `geocache.json`.
+- Oltre i 2.000 indirizzi le strade non si cercano, a meno di usare `--strade`. I risultati restano
+  in `geocache.json` e non vengono più richiesti.
+
+### Le strade di tutta Italia
+
+`python extract.py --geocode --strade` cerca circa 34.000 indirizzi, una provincia dopo l'altra: servono
+circa 13 ore in tutto. Si può fermare con Ctrl+C e riprendere con lo stesso comando: gli indirizzi
+già cercati restano in cache. Il file di output si scrive solo alla fine; per averne uno prima, rilancia
+senza `--strade` e userà le strade trovate fin lì.
+
+La [policy di Nominatim](https://operations.osmfoundation.org/policies/nominatim/) scoraggia il
+geocoding massivo e lo tollera una tantum, con al massimo una richiesta al secondo da un solo computer:
+non lanciare due giri insieme e non pianificarlo a intervalli regolari. Oltre le 24 ore di fila lo script
+scende da solo a 4 richieste al minuto. Se il server rifiuta, si ferma: riprova più tardi, senza insistere.
 
 ## Test
 
