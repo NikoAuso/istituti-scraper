@@ -35,6 +35,15 @@ def test_origine():
     assert post("/save", {}, Host="evil.example")[0] == 403                    # DNS rebinding
 
 
+def test_niente_iframe():
+    conn = http.client.HTTPConnection("127.0.0.1", SERVER.server_port, timeout=10)
+    conn.request("GET", "/", headers={"Host": HOST})
+    response = conn.getresponse()
+    assert response.status == 200 and b"<!doctype html>" in response.read()
+    assert response.getheader("X-Frame-Options") == "DENY"
+    assert response.getheader("Content-Security-Policy") == "frame-ancestors 'none'"
+
+
 def test_corpo_non_valido():
     assert post("/save", {}, **{"Content-Type": "text/plain"})[0] == 415       # form cross-origin
     assert post("/save", {}, **{"Content-Length": "-1"})[0] == 400
@@ -43,7 +52,7 @@ def test_corpo_non_valido():
     for payload in ([], {"A": 1}, {"A": {"codice": "Z"}}, {"A": {"ignoto": "x"}},
                     {"A": {"lat": "43"}}, {"A": {"cap": {}}}):
         assert post("/save", payload)[0] == 400, payload
-    for number in ("NaN", "Infinity", "1e999", "181"):
+    for number in ("NaN", "Infinity", "1e999", "91"):
         assert post("/save", '{"A": {"lat": %s}}' % number)[0] == 400, number
 
 
@@ -56,7 +65,7 @@ def test_genera_conserva_le_modifiche():
         assert post("/save", {"A": {"cap": "98"}})[0] == 200                   # si sommano
         for records in (extract.read_json(serve.OUTPUT), post("/extract", {})[1]["records"],
                         extract.read_json(serve.OUTPUT)):
-            assert records == [{"codice": "A", "cap": "98", "lat": 43.6}, official()[1]]
+            assert records == [{"codice": "A", "cap": "98", "lat": 43.6, "geo_precision": None}, official()[1]]
     finally:
         extract.build = orig
 

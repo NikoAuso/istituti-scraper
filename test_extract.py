@@ -59,6 +59,11 @@ def test_clean_street():
                         ("VIA ROMA, S.N.C.", "VIA ROMA"), ("VIA ROMA SNC", "VIA ROMA"),
                         ("VIA XX SETTEMBRE 22/B", "VIA XX SETTEMBRE 22/B"),
                         ("VIA DELL'ASILO 10", "VIA DELL'ASILO 10"), ("V.LE INDIPENDENZA", "VIALE INDIPENDENZA"),
+                        ("VIA S.VINCENZO 1", "VIA S. VINCENZO 1"), ("P.ZZA S. ANNA", "PIAZZA S. ANNA"),
+                        ("VIA S. PERTINI 3", "VIA PERTINI 3"), ("VIA G.S. BACH", "VIA BACH"),
+                        ("S.S. 115 KM 3", "SS 115 KM 3"), ("VIA S.D'ACQUISTO", "VIA D'ACQUISTO"),
+                        ("V. LE ROMA", "VIALE ROMA"), ("P.ZA ROMA", "PIAZZA ROMA"), ("C/DA PIANO", "CONTRADA PIANO"),
+                        ("PZZA ROMA", "PIAZZA ROMA"), ("V.ROMA 3", "VIA ROMA 3"), ("VIA C/O ASILO", "VIA C/O ASILO"),
                         ("SNC", None), (None, None)):
         assert extract.clean_street(raw) == atteso, raw
 
@@ -240,6 +245,10 @@ def test_ritmo_nominatim():
 def test_errori_http_nominatim():
     orig = extract._get
     try:
+        def interrotta(url, timeout=0):
+            raise extract.http.client.IncompleteRead(b"[")
+        extract._get = interrotta
+        assert extract._query({"q": "x"}) is None
         for code, refused in ((403, True), (429, True), (503, False), (629, False)):
             def get(url, timeout=0):
                 raise extract.urllib.error.HTTPError(url, code, "x", {}, io.BytesIO())
@@ -313,6 +322,23 @@ def test_modifiche_riapplicate():
     records = [extract.normalize(STATALE, False), extract.normalize(PARITARIA, True)]
     assert extract.apply_edits(records, extract.load_edits(path)) == 1
     assert (records[0]["cap"], records[0]["lat"], records[1]["cap"]) == ("00000", 43.6, "16151")
+    assert records[0]["geo_precision"] is None         # manca la longitudine
+    extract.apply_edits(records, {"ANPC010005": {"lon": 13.5}})
+    assert records[0]["geo_precision"] == "manual"
+
+
+def test_indirizzo_corretto_a_mano_usato_dal_geocoding():
+    orig = extract.load, extract._query, extract.osm.load, extract.time.sleep
+    asked = []
+    try:
+        extract.load = lambda **k: [extract.normalize(STATALE, False)]
+        extract.osm.load, extract.time.sleep = lambda *a: OSM, lambda s: None
+        extract._query = lambda p: asked.append(p["street"]) or []
+        extract.build({"geocode": True, "cache": str(Path(tempfile.mkdtemp()) / "c.json"),
+                       "edits": {"ANPC010005": {"indirizzo": "VIA NUOVA 7"}}}, log=lambda *a: None)
+    finally:
+        extract.load, extract._query, extract.osm.load, extract.time.sleep = orig
+    assert asked == ["VIA NUOVA 7"]
 
 
 def test_latest_filename():

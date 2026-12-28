@@ -54,6 +54,7 @@
        background: transparent; font: inherit; color: inherit; }
   td select { cursor: pointer; }
   td input:focus, td select:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff; }
+  td input.bad, td input.bad:focus { outline: 2px solid #d92d20; outline-offset: -2px; background: #fef3f2; }
   /* campi immutabili */
   td input[readonly] { color: var(--muted); cursor: default; }
   td input[readonly]:focus { outline: none; background: transparent; }
@@ -287,7 +288,9 @@ function cell(i, c) {
     return `<td data-k="${c.k}" class="c-bool"><input type="checkbox" data-i="${i}" data-c="${c.k}"${v ? " checked" : ""}${c.ro ? " disabled" : ""}></td>`;
   if (c.enum) {
     const cur = v == null ? "" : String(v);
-    const opts = c.enum.map(([ov, ol]) =>
+    // un valore vuoto o fuori elenco va mostrato com'è, altrimenti il select esibisce la prima voce
+    const known = c.enum.some(([ov]) => String(ov) === cur);
+    const opts = (known ? "" : `<option value="${attr(cur)}" selected>${attr(cur || "—")}</option>`) + c.enum.map(([ov, ol]) =>
       `<option value="${attr(String(ov))}"${cur === String(ov) ? " selected" : ""}>${attr(ol)}</option>`).join("");
     return `<td data-k="${c.k}"><select data-i="${i}" data-c="${attr(c.k)}">${opts}</select></td>`;
   }
@@ -325,12 +328,19 @@ wrap.addEventListener("scroll", () => {
   if (shown < rows.length && wrap.scrollTop + wrap.clientHeight > wrap.scrollHeight - 1000) appendRows(PAGE);
 });
 
+// come apply_edits in extract.py: un punto messo a mano non ha più la precisione di quello vecchio
+function markManual(r, changes) {
+  if (changes && ("lat" in changes || "lon" in changes))
+    r.geo_precision = r.lat != null && r.lon != null ? "manual" : null;
+}
+
 function load(records) {
   data = records;
   texts = [];
   order = null;
   data.forEach(r => {
     Object.assign(r, edits[r.codice]);   // modifiche fatte mentre l'estrazione era in corso
+    markManual(r, edits[r.codice]);
     if (!("denominazione_estesa" in r) || r.denominazione_estesa == null) r.denominazione_estesa = r.denominazione;  // fallback per JSON vecchi
     if (!("lat" in r)) r.lat = null;
     if (!("lon" in r)) r.lon = null;
@@ -360,9 +370,21 @@ function onEdit(e) {
   const col = COLUMNS.find((c) => c.k === k);
   if (t.type === "checkbox") rec[k] = t.checked;
   else if (t.tagName === "SELECT") rec[k] = t.value === "" ? null : t.value;
-  else if (col && col.num) { const s = t.value.trim().replace(",", "."), n = Number(s); rec[k] = s === "" || isNaN(n) ? null : n; }  // anche "43,61"
+  else if (col && col.num) {
+    const s = t.value.trim().replace(",", "."), n = Number(s);   // anche "43,61"
+    const bad = isNaN(n) || Math.abs(n) > (k === "lat" ? 90 : 180);
+    t.classList.toggle("bad", bad);
+    t.title = bad ? "Numero non valido: resta il valore precedente" : "";
+    if (bad) return;
+    rec[k] = s === "" ? null : n;
+  }
   else rec[k] = t.value === "" ? null : t.value;
   (edits[rec.codice] = edits[rec.codice] || {})[k] = rec[k];
+  if (col && col.num) {
+    markManual(rec, edits[rec.codice]);
+    const shownPrecision = t.closest("tr").querySelector('[data-c="geo_precision"]');
+    if (shownPrecision) shownPrecision.value = rec.geo_precision ?? "";
+  }
   delete texts[t.dataset.i];
   if (k === sortKey) order = null;
 }
@@ -437,6 +459,8 @@ $("geojson").addEventListener("click", () => {
 });
 
 const hasEdits = () => Object.keys(edits).length > 0;
+let canSave = true;   // falso su GitHub Pages, dove non c'è un server
+window.addEventListener("beforeunload", (e) => { if (canSave && hasEdits()) e.preventDefault(); });
 // rimette tra le modifiche da salvare quelle tolte prima di una richiesta fallita
 const restoreEdits = (old) => { for (const c in old) edits[c] = { ...old[c], ...edits[c] }; };
 
@@ -501,6 +525,7 @@ fetch("istituti.json").then(r => r.json()).then(d => { if (d.length) load(d); })
 
 // senza serve.py (GitHub Pages) Genera e Salva non hanno un backend: li nasconde
 fetch("progress").then(r => r.ok || Promise.reject()).catch(() => {
+  canSave = false;
   document.querySelectorAll(".bar.gen, .split, #salva").forEach(el => { el.style.display = "none"; });
   document.querySelector("header p").innerHTML = "Anteprima su un'estrazione di esempio (Marche): le modifiche in tabella non vengono salvate. " +
     'Per generare e salvare: clona <a href="https://github.com/NikoAuso/istituti-scraper">la repo</a> e avvia serve.py.';

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import io
 import csv
+import http.client
 import json
 import os
 import re
@@ -120,18 +121,31 @@ def livello(grado: str | None) -> str | None:
     return "altro"  # CENTRO TERRITORIALE (CPIA), CONVITTO, EDUCANDATO...
 
 
-STREET_ABBREV = {"V.LE": "VIALE", "P.ZZA": "PIAZZA", "P.LE": "PIAZZALE", "C.SO": "CORSO",
-                 "C.DA": "CONTRADA", "L.GO": "LARGO", "STR.": "STRADA"}
+# Anche con barra, spazio o senza punto: 'V. LE', 'C/DA', 'PZZA'.
+STREET_ABBREV = [(re.compile(rf"\b{first}(?:[./]\s*)?{rest}\b\.?"), full) for first, rest, full in (
+    ("V", "LE", "VIALE"), ("P", "ZZ?A", "PIAZZA"), ("P", "LE", "PIAZZALE"), ("P", "TTA", "PIAZZETTA"),
+    ("C", "SO", "CORSO"), ("C", "DA", "CONTRADA"), ("L", "GO", "LARGO"))]
+
+
+# Davanti a questi cognomi "S." è un'iniziale (Sandro Pertini). Altrove è un santo e va tenuta:
+# Nominatim la capisce, mentre 'VIA VINCENZO' al posto di 'VIA S. VINCENZO' trova altre strade.
+SURNAMES = r"PERTINI|ALLENDE|PELLICO|QUASIMODO|NITTI|SATTA|MATTARELLA|MICELI|MARTELLI|D'|D[EI]\b|LA\b"
 
 
 def clean_street(indirizzo: str | None) -> str | None:
     """Indirizzo in una forma che Nominatim riconosce: 'VIA N. TOMMASEO N.5' -> 'VIA TOMMASEO 5',
-    'VIA TACCARI26' -> 'VIA TACCARI 26', 'VIA ROMA SNC' -> 'VIA ROMA'."""
+    'VIA TACCARI26' -> 'VIA TACCARI 26', 'VIA ROMA SNC' -> 'VIA ROMA',
+    'VIA S.VINCENZO' -> 'VIA S. VINCENZO'."""
     s = re.sub(r"\b(S\.?\s?N\.?\s?C|S\.\s?N)\b\.?", " ", (indirizzo or "").upper())
-    s = " ".join(STREET_ABBREV.get(w, w) for w in s.split())
+    for pattern, full in STREET_ABBREV:
+        s = pattern.sub(full + " ", s)
+    s = re.sub(r"\bSTR\.", "STRADA ", s)
+    s = re.sub(r"^\s*V\.\s*(?=[A-Z])", "VIA ", s)
     s = re.sub(r"(?<=[A-Z]{3})(?=\d)", " ", s)               # civico attaccato alla via
     s = re.sub(r"\bN(?:\.|°|\s)\s*(?=\d)", " ", s)          # "N." prima del civico
-    s = re.sub(r"\b[A-Z]\.\s*(?=[A-Z])", " ", s)            # iniziali dei nomi propri
+    s = re.sub(r"\bS\.\s?S\.\s*(?=\d)", "SS ", s)           # strada statale
+    s = re.sub(rf"\b(?:[A-RT-Z]\.(?:\s*S\.)?|S\.(?=\s*(?:{SURNAMES})))\s*(?=[A-Z])", " ", s)   # iniziali dei nomi
+    s = re.sub(r"\bS\.\s*(?=[A-Z])", "S. ", s)
     return " ".join(s.replace(",", " ").split()) or None
 
 
@@ -231,12 +245,15 @@ def load_edits(path: str | Path) -> dict:
 
 
 def apply_edits(records: list[dict], edits: dict) -> int:
-    """Riapplica le modifiche manuali ai record. Ritorna quante scuole ha toccato."""
+    """Riapplica le modifiche manuali ai record. Ritorna quante scuole ha toccato.
+    Coordinate messe a mano hanno geo_precision `manual`, non quella del vecchio punto."""
     touched = 0
     for record in records:
         changes = edits.get(record.get("codice"))
         if changes:
             record.update(changes)
+            if "lat" in changes or "lon" in changes:
+                record["geo_precision"] = "manual" if has_point(record) else None
             touched += 1
     return touched
 
@@ -301,16 +318,16 @@ def _query(params: dict) -> list | None:
         if exc.code in (403, 429):
             raise Refused(f"HTTP {exc.code}") from None
         return None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):   # anche risposte interrotte a metà
         return None
 
 
 class Nominatim:
     """Client con cache su disco, 1 richiesta al secondo, che si ferma se il servizio rifiuta."""
     MAX_FAILURES = 3
-    # Per i giri lunghi: attese dopo ogni errore di fila, poi ci si ferma. La prima è breve perché
-    # il server risponde ogni tanto con un errore isolato (circa 1 richiesta su 20 nelle prove).
-    LONG_RUN_WAITS = (2, 30, 300, 900)
+    # Per i giri lunghi: attese dopo ogni errore di fila, poi ci si ferma. Le prime sono brevi
+    # perché il server risponde spesso con errori isolati (nelle prove dal 5 al 25% delle volte).
+    LONG_RUN_WAITS = (1, 5, 10, 30, 60, 300, 900)
 
     def __init__(self, cache_path: str | Path, pause: float, log=print, waits=(0,) * (MAX_FAILURES - 1)):
         self.path, self.pause, self.log = Path(cache_path), pause, log
@@ -459,6 +476,7 @@ def build(opts: dict, log=print) -> list[dict]:
         log=log,
     )
     if opts.get("geocode"):
+        apply_edits(records, opts.get("edits") or {})   # si cerca l'indirizzo corretto a mano
         geocode(records, cache_path=opts.get("cache", "geocache.json"),
                 osm_path=opts.get("osm", "osm.json"), log=log,
                 census=census if statali and paritarie else None,  # il conteggio vale solo se completo
@@ -493,13 +511,15 @@ def main(argv: list[str] | None = None) -> int:
     statali = args.statali or not (args.statali or args.paritarie)
     paritarie = args.paritarie or not (args.statali or args.paritarie)
 
+    edits = load_edits(args.modifiche)
     records = build({
         "statali": statali, "paritarie": paritarie,
         "regione": args.regione, "provincia": args.provincia,
         "grado": args.grado, "livello": args.livello,
         "geocode": args.geocode, "strade": args.strade, "cache": args.cache, "osm": args.osm,
+        "edits": edits,
     })
-    touched = apply_edits(records, load_edits(args.modifiche))
+    touched = apply_edits(records, edits)
     if touched:
         print(f"Riapplicate le modifiche manuali a {touched} scuole ({args.modifiche})")
     write_output(args.output, records)

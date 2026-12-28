@@ -51,7 +51,7 @@ def _check_edits(payload) -> dict:
             numeric = field in ("lat", "lon")
             # l'intervallo esclude anche NaN e Infinity, che il browser non saprebbe rileggere
             valid = (isinstance(value, (int, float)) and not isinstance(value, bool)
-                     and -180 <= value <= 180 if numeric else isinstance(value, str))
+                     and abs(value) <= (90 if field == "lat" else 180) if numeric else isinstance(value, str))
             if value is not None and not valid:
                 raise BadRequest(400, f"valore non valido per {field}")
     return payload
@@ -86,6 +86,7 @@ def run_extract(payload: dict) -> list[dict]:
         "geocode": payload.get("geocode", False),
         "cache": str(CACHE),
         "osm": str(OSM),
+        "edits": extract.load_edits(EDITS),
     }, log=log)
     with FILES:
         extract.apply_edits(records, extract.load_edits(EDITS))
@@ -99,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")   # clickjacking: niente iframe da altri siti
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(data)
 

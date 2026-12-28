@@ -138,7 +138,7 @@ def test_overpass_riprova():
             return json.dumps(self.body).encode()
 
     busy = urllib.error.HTTPError("u", 504, "busy", {}, None)
-    answers = [busy, Answer({"remark": "timeout", "elements": []}), Answer({"elements": [1]})]
+    answers = [busy, osm.http.client.IncompleteRead(b"{"), Answer({"remark": "timeout", "elements": []}), Answer({"elements": [1]})]
 
     def urlopen(*args, **kwargs):
         answer = answers.pop(0)
@@ -148,7 +148,7 @@ def test_overpass_riprova():
     orig = osm.urllib.request.urlopen
     try:
         osm.urllib.request.urlopen = urlopen
-        assert osm._overpass("q", "ua", lambda *a: None, waits=(0, 0)) == [1]
+        assert osm._overpass("q", "ua", lambda *a: None, waits=(0, 0, 0)) == [1]
     finally:
         osm.urllib.request.urlopen = orig
 

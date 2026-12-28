@@ -52,7 +52,7 @@ python serve.py     # apri http://127.0.0.1:8000
 Imposta le opzioni a video, premi **Genera**, modifica i dati direttamente in tabella,
 premi **Salva nel JSON** per aggiornare `istituti.json`. Le modifiche sono conservate a parte
 in `modifiche.json`, per codice scuola, e riapplicate a ogni estrazione (anche da riga di
-comando): rigenerare i dati non le cancella. Per tornare al dato ufficiale di una scuola,
+comando): rigenerare i dati non le cancella, e il geocoding cerca l'indirizzo corretto. Per tornare al dato ufficiale di una scuola,
 togli la sua voce da quel file. Durante l'estrazione la barra di
 stato mostra l'avanzamento in diretta (utile con il geocoding, che può durare a lungo).
 Il server ascolta solo in locale.
@@ -93,7 +93,7 @@ Ogni scuola è un oggetto con questi campi (valori mancanti = `null`):
 | `paritaria` | `true` / `false` |
 | `lat`, `lon` | sempre presenti; valorizzati con `--geocode`, altrimenti `null` (editabili a mano nell'interfaccia) |
 | `osm_id` | riferimento OpenStreetMap della **scuola** (es. `w27784250`); solo quando il match è a livello scuola |
-| `geo_precision` | qualità del punto: `school` (edificio+osm_id) / `street` (strada) / `comune` (centroide) / `null` |
+| `geo_precision` | qualità del punto: `school` (edificio+osm_id) / `street` (strada) / `comune` (centroide) / `manual` (coordinate messe a mano) / `null` |
 
 Esempio di un elemento (alcuni campi omessi per brevità):
 
@@ -142,10 +142,10 @@ Esempio di un elemento (alcuni campi omessi per brevità):
 
 ### Le strade di tutta Italia
 
-`python extract.py --geocode --strade` cerca circa 34.000 indirizzi, una provincia dopo l'altra: servono
-circa 15 ore in tutto. Si può fermare con Ctrl+C e riprendere con lo stesso comando: gli indirizzi
-già cercati restano in cache. Il file di output si scrive solo alla fine; per averne uno prima, rilancia
-senza `--strade` e userà le strade trovate fin lì.
+`python extract.py --geocode --strade` cerca circa 34.000 indirizzi, una provincia dopo l'altra. Servono
+da 15 a 25 ore in tutto (stima), secondo quanti errori dà il server. Si può fermare con Ctrl+C e riprendere
+con lo stesso comando: gli indirizzi già cercati restano in cache. Il file di output si scrive solo alla
+fine; per averne uno prima, rilancia senza `--strade` e userà le strade trovate fin lì.
 
 La [policy di Nominatim](https://operations.osmfoundation.org/policies/nominatim/) scoraggia il
 geocoding massivo e lo tollera una tantum, con al massimo una richiesta al secondo da un solo computer:
