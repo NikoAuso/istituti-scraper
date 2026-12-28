@@ -24,6 +24,7 @@ HERE = Path(__file__).parent
 OUTPUT = HERE / "istituti.json"
 EDITS = HERE / "modifiche.json"
 CACHE = HERE / "geocache.json"
+OSM = HERE / "osm.json"
 PORT = 8000
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}  # difesa DNS rebinding / CSRF cross-origin
 MAX_BODY = 5 * 1024 * 1024
@@ -84,6 +85,7 @@ def run_extract(payload: dict) -> list[dict]:
         "grado": payload.get("grado") or None,
         "geocode": payload.get("geocode", False),
         "cache": str(CACHE),
+        "osm": str(OSM),
     }, log=log)
     with FILES:
         extract.apply_edits(records, extract.load_edits(EDITS))

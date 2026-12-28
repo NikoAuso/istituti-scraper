@@ -20,11 +20,17 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
+
+import osm
 
 BASE = "https://dati.istruzione.it/opendata/opendata/catalogo/elements1"
 AREA_URL = f"{BASE}/?area=Scuole"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+# Oltre questa soglia (~35 minuti a 1 req/s) le strade non si cercano: la policy di Nominatim
+# scoraggia il geocoding massivo e limita a 4 req/min gli script più lunghi di un giorno.
+MAX_NOMINATIM = 2000
 USER_AGENT = "istituti-scraper/2.0 (+https://github.com/NikoAuso/istituti-scraper)"
 
 # (prefisso del file, paritaria, righe minime). Il minimo è circa metà del dato 2026/27:
@@ -180,18 +186,19 @@ def clean_name(den: str | None) -> str | None:
     return _titlecase_it(re.sub(r"\s+", " ", s).strip())
 
 
-def name_variants(record: dict) -> list[str]:
-    """Query per il geocoding per nome: nome completo normalizzato + eventuale nome
-    proprio tra virgolette (senza iniziali), es. ['Liceo Classico M. Pagano', 'Pagano']."""
-    nome = record.get("denominazione_estesa")
-    out = [nome] if nome else []
-    m = re.search(r'["“]([^"”]+)["”]', record.get("denominazione") or "")
-    if m:
-        proper = re.sub(r"\b[A-Za-z]\.\s*", "", m.group(1))          # togli iniziali singole
-        proper = _titlecase_it(re.sub(r"\s+", " ", proper).strip())
-        if proper and proper.lower() != (nome or "").lower():
-            out.append(proper)
-    return out
+STREET_ABBREV = {"V.LE": "VIALE", "P.ZZA": "PIAZZA", "P.LE": "PIAZZALE", "C.SO": "CORSO",
+                 "C.DA": "CONTRADA", "L.GO": "LARGO", "STR.": "STRADA"}
+
+
+def clean_street(indirizzo: str | None) -> str | None:
+    """Indirizzo in una forma che Nominatim riconosce: 'VIA N. TOMMASEO N.5' -> 'VIA TOMMASEO 5',
+    'VIA TACCARI26' -> 'VIA TACCARI 26', 'VIA ROMA SNC' -> 'VIA ROMA'."""
+    s = re.sub(r"\b(S\.?\s?N\.?\s?C|S\.\s?N)\b\.?", " ", (indirizzo or "").upper())
+    s = " ".join(STREET_ABBREV.get(w, w) for w in s.split())
+    s = re.sub(r"(?<=[A-Z]{3})(?=\d)", " ", s)               # civico attaccato alla via
+    s = re.sub(r"\bN(?:\.|°|\s)\s*(?=\d)", " ", s)          # "N." prima del civico
+    s = re.sub(r"\b[A-Z]\.\s*(?=[A-Z])", " ", s)            # iniziali dei nomi propri
+    return " ".join(s.replace(",", " ").split()) or None
 
 
 def normalize(row: dict, paritaria: bool) -> dict:
@@ -310,7 +317,8 @@ def resolve_sources(statali: bool, paritarie: bool) -> list[tuple[str, bool, int
 
 def load(statali: bool = True, paritarie: bool = True, regione: str | None = None,
          provincia: str | None = None, grado: str | None = None,
-         liv: str | None = None, log=print) -> list[dict]:
+         liv: str | None = None, log=print, census: Counter | None = None) -> list[dict]:
+    """Se `census` è dato, conta le scuole per (codice_comune, livello) prima dei filtri."""
     if provincia and len(_norm(provincia)) < 3:
         raise ValueError("provincia troppo corta: usare il nome esteso (es. ANCONA, non AN)")
     records: list[dict] = []
@@ -321,13 +329,12 @@ def load(statali: bool = True, paritarie: bool = True, regione: str | None = Non
         if len(rows) < min_rows:
             raise RuntimeError(f"{name} contiene solo {len(rows)} scuole (attese almeno "
                                f"{min_rows}): file incompleto, estrazione annullata")
+        if census is not None:
+            census.update((r["codice_comune"], r["livello"]) for r in rows)
         kept = [r for r in rows if matches(r, regione, provincia, grado, liv)]
         log(f"  {len(kept)}/{len(rows)} scuole dopo i filtri")
         records.extend(kept)
     return records
-
-
-SCHOOL_TYPES = {"school", "kindergarten", "college", "university"}
 
 
 def _query(params: dict) -> list | None:
@@ -336,92 +343,120 @@ def _query(params: dict) -> list | None:
     p = {**params, "format": "jsonv2", "limit": "5", "countrycodes": "it"}
     try:
         return json.loads(_get(f"{NOMINATIM_URL}?{urllib.parse.urlencode(p)}", timeout=30))
-    except Exception:
+    except (OSError, ValueError):
         return None
 
 
-def _osm_ref(r: dict) -> str | None:
-    t, i = r.get("osm_type"), r.get("osm_id")
-    return f"{t[0]}{i}" if t and i else None
+class Nominatim:
+    """Client con cache su disco, 1 richiesta al secondo, che si ferma se il servizio rifiuta."""
+    MAX_FAILURES = 3
+
+    def __init__(self, cache_path: str | Path, pause: float, log=print):
+        self.path, self.pause, self.log = Path(cache_path), pause, log
+        self.cache = read_json(self.path) if self.path.exists() else {}
+        self.pending = self.failures = 0
+
+    @staticmethod
+    def _key(params: dict) -> str:
+        return json.dumps(params, sort_keys=True, ensure_ascii=False)
+
+    def known(self, params: dict) -> bool:
+        return self._key(params) in self.cache
+
+    def flush(self) -> None:
+        if self.pending:
+            write_json(self.path, self.cache)
+            self.pending = 0
+
+    def search(self, params: dict) -> list:
+        key = self._key(params)
+        if key in self.cache:
+            return self.cache[key]
+        if self.failures >= self.MAX_FAILURES:
+            return []
+        result = _query(params)
+        time.sleep(self.pause)
+        if result is None:  # errore di rete: niente cache, si ritenta alla prossima run
+            self.failures += 1
+            if self.failures == self.MAX_FAILURES:  # insistere porterebbe al blocco dell'IP
+                self.log("ATTENZIONE: Nominatim non risponde o rifiuta le richieste, smetto di "
+                         "interrogarlo. Rilancia più tardi: il lavoro già fatto è in cache.")
+            return []
+        self.failures = 0
+        self.cache[key] = result
+        self.pending += 1
+        if self.pending >= 50:  # scrittura a lotti: evita di riserializzare tutto a ogni query
+            self.flush()
+        return result
 
 
-def _school_poi(results: list) -> dict | None:
-    for r in results:
-        if (r.get("category") or r.get("class")) == "amenity" and r.get("type") in SCHOOL_TYPES:
-            return r
-    return None
+def geocode(records: list[dict], cache_path: str = "geocache.json", osm_path: str = "osm.json",
+            pause: float = 1.0, log=print, census: Counter | None = None) -> list[dict]:
+    """Geocoding a cascata, con livello di precisione per punto:
+      1. scuola OSM (codice, indirizzo o nome) -> school: coordinate dell'edificio + osm_id
+      2. indirizzo via Nominatim               -> street, se le richieste sono poche
+      3. centro del comune da OSM              -> comune
+    I passi 1 e 3 usano un unico scaricamento da OpenStreetMap, senza richieste per scuola."""
+    index = osm.Index(osm.load(osm_path, USER_AGENT, read_json, write_json, log), census)
+    nominatim = Nominatim(cache_path, pause, log)
 
+    def place(record, lat, lon, precision, osm_id=None):
+        record["lat"], record["lon"] = float(lat), float(lon)
+        record["osm_id"], record["geo_precision"] = osm_id, precision
 
-def geocode(records: list[dict], cache_path: str = "geocache.json",
-            pause: float = 1.0, log=print) -> list[dict]:
-    """Geocoding a cascata via Nominatim, con livello di precisione per punto:
-      1. per nome  -> POI scuola (amenity=school): coord edificio + osm_id della scuola
-      2. indirizzo -> strada
-      3. comune    -> centroide (cache condivisa: un comune si risolve una volta sola)
-    Cache su disco keyed per query: le run successive saltano il già risolto.
-    Rispetta la policy OSM (max 1 req/s)."""
-    cache_file = Path(cache_path)
-    cache = read_json(cache_file) if cache_file.exists() else {}
-    pending = 0
+    def street_params(record):
+        return {"street": clean_street(record["indirizzo"]), "city": record["comune"], "country": "Italia"}
 
-    def flush() -> None:
-        nonlocal pending
-        if pending:
-            write_json(cache_file, cache)
-            pending = 0
+    missing = []
+    for record in records:
+        record["lat"] = record["lon"] = record["osm_id"] = record["geo_precision"] = None
+        found = index.find(record)
+        if found:
+            place(record, found["lat"], found["lon"], "school", found["id"])
+        else:
+            missing.append(record)
+    log(f"  {len(records) - len(missing)}/{len(records)} scuole trovate in OpenStreetMap")
 
-    def cached(params: dict) -> list:
-        nonlocal pending
-        key = json.dumps(params, sort_keys=True, ensure_ascii=False)
-        if key not in cache:
-            result = _query(params)
-            time.sleep(pause)
-            if result is None:  # errore di rete: niente cache, si ritenta alla prossima run
-                return []
-            cache[key] = result
-            pending += 1
-            if pending >= 50:  # scrittura a lotti: evita di riserializzare tutto a ogni query
-                flush()
-        return cache[key]
-
-    def place(record, r, precision, osm=None):
-        record["lat"], record["lon"] = float(r["lat"]), float(r["lon"])
-        record["osm_id"], record["geo_precision"] = osm, precision
-
+    to_ask = {Nominatim._key(p) for p in map(street_params, missing)
+              if p["street"] and not nominatim.known(p)}
+    ask = len(to_ask) <= MAX_NOMINATIM
+    if to_ask:
+        log(f"  cerco {len(to_ask)} indirizzi su Nominatim (1 al secondo)" if ask else
+            f"  {len(to_ask)} indirizzi da cercare, troppi per Nominatim (massimo {MAX_NOMINATIM}): "
+            "uso il centro del comune. Filtra per provincia per avere le strade.")
     try:
-        for i, record in enumerate(records, 1):
-            record["lat"] = record["lon"] = record["osm_id"] = None
-            record["geo_precision"] = None
-            comune, indirizzo = record.get("comune"), record.get("indirizzo")
-
-            placed = False
-            for q in name_variants(record) if comune else []:          # 1. per nome
-                poi = _school_poi(cached({"q": f"{q}, {comune}, Italia"}))
-                if poi:
-                    place(record, poi, "school", _osm_ref(poi))
-                    placed = True
-                    break
-            if not placed and indirizzo and comune:                    # 2. indirizzo
-                res = cached({"street": indirizzo, "city": comune, "country": "Italia"})
-                if res:
-                    place(record, res[0], "street")
-                    placed = True
-            if not placed and comune:                                  # 3. centroide comune
-                res = cached({"q": f"{comune}, Italia"})
-                if res:
-                    place(record, res[0], "comune")
-
-            if i % 50 == 0:
-                log(f"  geocoding: {i}/{len(records)}")
+        for i, record in enumerate(missing, 1):
+            comune, params = record["codice_comune"], street_params(record)
+            if params["street"] and (ask or nominatim.known(params)):
+                # scarta le strade omonime fuori dal comune
+                hit = next((r for r in nominatim.search(params)
+                            if index.inside(comune, float(r["lat"]), float(r["lon"]))), None)
+                if hit:
+                    place(record, hit["lat"], hit["lon"], "street")
+            if record["lat"] is None:
+                center = index.center(comune)
+                if center:
+                    place(record, *center, "comune")
+                elif record["comune"]:
+                    hits = nominatim.search({"q": f"{record['comune']}, Italia"})
+                    hit = next((r for r in hits
+                                if index.inside(comune, float(r["lat"]), float(r["lon"]))), None)
+                    if hit:
+                        place(record, hit["lat"], hit["lon"], "comune")
+            if ask and to_ask and i % 50 == 0:
+                log(f"  indirizzi: {i}/{len(missing)}")
     finally:
-        flush()  # su interruzione non si perde la cache accumulata dall'ultimo lotto
+        nominatim.flush()  # su interruzione non si perde la cache dell'ultimo lotto
     return records
 
 
 def build(opts: dict, log=print) -> list[dict]:
+    statali, paritarie = opts.get("statali", True), opts.get("paritarie", True)
+    census = Counter()
     records = load(
-        statali=opts.get("statali", True),
-        paritarie=opts.get("paritarie", True),
+        statali=statali,
+        paritarie=paritarie,
+        census=census,
         regione=opts.get("regione"),
         provincia=opts.get("provincia"),
         grado=opts.get("grado"),
@@ -429,10 +464,9 @@ def build(opts: dict, log=print) -> list[dict]:
         log=log,
     )
     if opts.get("geocode"):
-        if len(records) > 500:
-            log(f"ATTENZIONE: geocoding a cascata di {len(records)} scuole a 1 req/s "
-                f"(fino a ~3 richieste/scuola). Conviene filtrare o geocodare per regione.")
-        geocode(records, cache_path=opts.get("cache", "geocache.json"), log=log)
+        geocode(records, cache_path=opts.get("cache", "geocache.json"),
+                osm_path=opts.get("osm", "osm.json"), log=log,
+                census=census if statali and paritarie else None)  # il conteggio vale solo se completo
     return records
 
 
@@ -444,8 +478,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--provincia", help="filtra per provincia, nome esteso (es. ANCONA)")
     parser.add_argument("--livello", choices=LIVELLI, help="filtra per livello sintetico")
     parser.add_argument("--grado", help="filtra per etichetta grado grezza (match parziale)")
-    parser.add_argument("--geocode", action="store_true", help="aggiungi lat/lon via Nominatim")
-    parser.add_argument("--cache", default="geocache.json", help="file cache geocoding")
+    parser.add_argument("--geocode", action="store_true", help="aggiungi lat/lon da OpenStreetMap")
+    parser.add_argument("--cache", default="geocache.json", help="file cache degli indirizzi")
+    parser.add_argument("--osm", default="osm.json",
+                        help="file cache di scuole e comuni OpenStreetMap")
     parser.add_argument("--modifiche", default="modifiche.json",
                         help="file con le modifiche manuali da riapplicare")
     parser.add_argument("-o", "--output", default="istituti.json", help="file JSON di output")
@@ -459,7 +495,7 @@ def main(argv: list[str] | None = None) -> int:
         "statali": statali, "paritarie": paritarie,
         "regione": args.regione, "provincia": args.provincia,
         "grado": args.grado, "livello": args.livello,
-        "geocode": args.geocode, "cache": args.cache,
+        "geocode": args.geocode, "cache": args.cache, "osm": args.osm,
     })
     touched = apply_edits(records, load_edits(args.modifiche))
     if touched:

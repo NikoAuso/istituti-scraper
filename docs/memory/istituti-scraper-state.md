@@ -10,10 +10,11 @@ metadata:
 Repo GitHub `NikoAuso/istituti-scraper`. Il 2026-07-25 riscritto completamente da zero.
 
 **Cos'è ora:** estrattore dell'anagrafe scuole italiane dai dati aperti ufficiali del Ministero (`dati.istruzione.it`, dataset `SCUANAGRAFESTAT` + `SCUANAGRAFEPAR`), scaricati direttamente dal sito del Ministero — niente più scraping HTML. Solo Python stdlib, zero dipendenze:
-- `extract.py` — CLI: scarica statali+paritarie (risolve da solo l'ultimo anno), normalizza in JSON pulito, filtri `--regione/--provincia/--livello/--grado`, `--geocode` opzionale (Nominatim 1 req/s + cache).
+- `extract.py` — CLI: scarica statali+paritarie (risolve da solo l'ultimo anno), normalizza in JSON pulito, filtri `--regione/--provincia/--livello/--grado`, `--geocode` opzionale.
+- `osm.py` — scuole e comuni da OpenStreetMap (Overpass, cache 30 giorni) e abbinamento con l'anagrafe; Nominatim solo per gli indirizzi rimasti.
 - `serve.py` — server locale stdlib che pilota l'estrazione da UI e salva le modifiche (guardie Host/Origin anti DNS-rebinding/CSRF).
 - `index.html` — tabella editabile a file unico.
-- `test_extract.py`, `test_serve.py` — check offline (verdi).
+- `test_extract.py`, `test_serve.py`, `test_osm.py` — check offline (verdi).
 
 **Note sui dati reali** (utili se ci si torna): campo `PROVINCIA` = nome esteso (`ANCONA`, non `AN`); regioni con grafie abbreviate (`FRIULI-VENEZIA G.`) → match tollerante in `extract._loose`; Valle d'Aosta, Trento e Bolzano sono in dataset separati dello stesso catalogo (`SCUANAAUTSTAT`, `SCUANAAUTPAR`); il campo grado grezzo ha ~45 etichette → aggiunto campo derivato `livello` (infanzia/primaria/secondaria-i/secondaria-ii/comprensivo/altro).
 

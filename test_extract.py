@@ -64,13 +64,13 @@ def test_clean_name():
     assert extract.clean_name("LICEO ARTISTICO SANT'ELPIDIO") == "Liceo Artistico Sant'Elpidio"
 
 
-def test_name_variants():
-    den = 'ISTITUTO TECNICO ECONOMICO "L. EINAUDI"'
-    v = extract.name_variants({"denominazione": den, "denominazione_estesa": extract.clean_name(den)})
-    assert v[0] == "Istituto Tecnico Economico L. Einaudi"   # nome completo
-    assert "Einaudi" in v                                    # nome proprio senza iniziali
-    # senza virgolette -> solo il nome completo
-    assert extract.name_variants({"denominazione": "M.MONTESSORI", "denominazione_estesa": "M. Montessori"}) == ["M. Montessori"]
+def test_clean_street():
+    for raw, atteso in (("VIA TACCARI26", "VIA TACCARI 26"), ("VIA N. TOMMASEO N.5", "VIA TOMMASEO 5"),
+                        ("VIA ROMA, S.N.C.", "VIA ROMA"), ("VIA ROMA SNC", "VIA ROMA"),
+                        ("VIA XX SETTEMBRE 22/B", "VIA XX SETTEMBRE 22/B"),
+                        ("VIA DELL'ASILO 10", "VIA DELL'ASILO 10"), ("V.LE INDIPENDENZA", "VIALE INDIPENDENZA"),
+                        ("SNC", None), (None, None)):
+        assert extract.clean_street(raw) == atteso, raw
 
 
 def test_normalize_paritaria_schema_ridotto():
@@ -138,23 +138,53 @@ def test_load_validazione_input():
             pass
 
 
-def test_geocode_errore_rete_non_cachato():
-    import os
+OSM = {
+    "comuni": {"A271": {"box": [43.5, 13.4, 43.7, 13.7], "centro": [43.6, 13.5]}},
+    "scuole": [],
+}
 
-    tmp = os.path.join(tempfile.mkdtemp(), "cache.json")
-    record = {"denominazione": None, "denominazione_estesa": "Liceo X",
-              "comune": "ANCONA", "indirizzo": "VIA Y 1"}
-    orig = extract._query
+
+def run_geocode(records, query, tmp):
+    """geocode() senza rete: dati OSM fissi e risposte Nominatim simulate."""
+    orig = extract._query, extract.osm.load
+    logs = []
     try:
-        extract._query = lambda p: None    # errore di rete -> nessuna cache
-        extract.geocode([record], cache_path=tmp, pause=0, log=lambda *a: None)
-        assert record["lat"] is None
-        assert not Path(tmp).exists()
-        extract._query = lambda p: []      # zero risultati veri -> cachato
-        extract.geocode([record], cache_path=tmp, pause=0, log=lambda *a: None)
-        assert json.loads(Path(tmp).read_text()) != {}
+        extract._query, extract.osm.load = query, lambda *a: OSM
+        extract.geocode(records, cache_path=tmp, pause=0, log=logs.append)
     finally:
-        extract._query = orig
+        extract._query, extract.osm.load = orig
+    return logs
+
+
+def test_geocode_strada_e_cache():
+    tmp = Path(tempfile.mkdtemp()) / "cache.json"
+    record = extract.normalize(STATALE, False)
+    run_geocode([record], lambda p: None, tmp)         # errore di rete -> comune, nessuna cache
+    assert (record["geo_precision"], record["lat"]) == ("comune", 43.6)
+    assert not tmp.exists()
+    fuori, dentro = {"lat": "45", "lon": "9"}, {"lat": "43.61", "lon": "13.51"}
+    run_geocode([record], lambda p: [fuori, dentro], tmp)   # strada omonima fuori comune scartata
+    assert (record["geo_precision"], record["lat"]) == ("street", 43.61)
+    assert extract.read_json(tmp) != {}
+    run_geocode([record], lambda p: 1 / 0, tmp)        # seconda volta: dalla cache
+    assert record["geo_precision"] == "street"
+
+
+def test_nominatim_si_ferma():
+    tmp = Path(tempfile.mkdtemp()) / "cache.json"
+    records = [extract.normalize({**STATALE, "INDIRIZZOSCUOLA": f"VIA {i}"}, False) for i in range(20)]
+    calls = []
+    logs = run_geocode(records, lambda p: calls.append(p), tmp)      # rifiuta sempre
+    assert len(calls) == extract.Nominatim.MAX_FAILURES
+    assert any("Nominatim non risponde" in line for line in logs)
+    orig = extract.MAX_NOMINATIM
+    try:
+        extract.MAX_NOMINATIM = 19
+        calls.clear()
+        run_geocode(records, lambda p: calls.append(p), tmp)         # troppi indirizzi: nessuna richiesta
+        assert not calls and all(r["geo_precision"] == "comune" for r in records)
+    finally:
+        extract.MAX_NOMINATIM = orig
 
 
 def fake_net(rows_by_prefix):
@@ -178,7 +208,9 @@ def test_load_include_province_autonome():
             "SCUANAGRAFEPAR": csv_text(PARITARIA), "SCUANAAUTPAR": csv_text(trento)})
         got = {r["codice"]: r["paritaria"] for r in extract.load(log=lambda *a: None)}
         assert got == {"ANPC010005": False, "AOPC01000A": False, "GE1E02300P": True, "TN1E001001": True}
-        solo = extract.load(paritarie=False, regione="VALLE D'AOSTA", log=lambda *a: None)
+        census = extract.Counter()
+        solo = extract.load(paritarie=False, regione="VALLE D'AOSTA", log=lambda *a: None, census=census)
+        assert census["A271", "secondaria-ii"] == 2           # conta anche le scuole filtrate via
         assert [r["codice"] for r in solo] == ["AOPC01000A"]
     finally:
         extract._get, extract.SOURCES = orig

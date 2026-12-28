@@ -14,7 +14,7 @@ produce un **JSON pulito**. CLI + interfaccia web, solo Python standard library.
 - **Statali + paritarie**, con filtri per regione, provincia, livello e grado.
 - **Campo `livello` derivato** — riconduce le ~45 etichette grezze MIUR a un livello sintetico, così le superiori sono individuabili nonostante nel dato grezzo siano elencate per tipo (`LICEO SCIENTIFICO`, `IST PROF…`).
 - **Nomi normalizzati** — campo `denominazione_estesa` con sigle espanse (`I.C.`→Istituto Comprensivo, `L.`→Liceo…), leggibile e più adatto alle mappe.
-- **Geocoding a cascata** — quando la scuola è un POI OpenStreetMap dà coordinate dell'edificio + `osm_id`, con fallback a strada/comune; ogni punto è etichettato con `geo_precision`.
+- **Geocoding a cascata** — quando la scuola è mappata in OpenStreetMap dà coordinate dell'edificio + `osm_id`, con ripiego su strada o comune; ogni punto è etichettato con `geo_precision`.
 - **Interfaccia web** per generare, modificare a mano e salvare il JSON.
 - **Zero dipendenze** — solo Python 3.8+ standard library.
 
@@ -24,14 +24,14 @@ produce un **JSON pulito**. CLI + interfaccia web, solo Python standard library.
 python extract.py                                            # tutta Italia, statali + paritarie
 python extract.py --regione MARCHE --livello secondaria-ii   # superiori delle Marche
 python extract.py --provincia ANCONA --paritarie             # solo paritarie di Ancona
-python extract.py --regione MARCHE --geocode                 # aggiunge lat/lon (Nominatim)
+python extract.py --regione MARCHE --geocode                 # aggiunge lat/lon (OpenStreetMap)
 ```
 
 Scrive `istituti.json` (opzione `-o` per cambiare percorso).
 
 Opzioni: `--statali` / `--paritarie` (senza nessuna delle due = entrambe),
 `--regione`, `--provincia` (nome esteso, es. `ANCONA`), `--livello`,
-`--grado` (match parziale sull'etichetta grezza), `--geocode`, `--cache`, `--modifiche`,
+`--grado` (match parziale sull'etichetta grezza), `--geocode`, `--cache`, `--osm`, `--modifiche`,
 `-o/--output`.
 
 `--livello` accetta: `infanzia`, `primaria`, `secondaria-i`, `secondaria-ii`, `comprensivo`, `altro`.
@@ -106,22 +106,26 @@ Esempio di un elemento (alcuni campi omessi per brevità):
 - `denominazione_estesa` è una normalizzazione euristica (best-effort) di `denominazione`:
   utile per lettura e geocoding, ma la grafia grezza MIUR resta in `denominazione`.
 - Il dato ufficiale non contiene coordinate: `--geocode` le ricava da
-  [Nominatim](https://nominatim.org) con una **cascata a precisione decrescente**, così ogni
-  scuola è geolocalizzata (`geo_precision` indica la qualità):
-  1. **per nome** (nome normalizzato + comune), accettato solo se il risultato è un POI
-     `amenity=school` → coordinate dell'edificio + `osm_id` della scuola;
-  2. **per indirizzo** (strada) → `geo_precision=street`;
-  3. **centroide del comune** (una sola richiesta per comune, condivisa) → `geo_precision=comune`.
-  Rispetta la policy OSM (max 1 richiesta/secondo, fino a ~3 richieste/scuola) con cache su
-  `geocache.json`. A scala nazionale conviene geocodare per regione/provincia e accumulare la cache.
+  [OpenStreetMap](https://www.openstreetmap.org) con precisione decrescente, indicata in `geo_precision`:
+  1. `school`: la scuola è mappata in OSM. Si abbina per codice meccanografico, poi per indirizzo
+     o nome nello stesso comune; nei casi ambigui non si abbina. Dà le coordinate dell'edificio e `osm_id`;
+  2. `street`: l'indirizzo, cercato su [Nominatim](https://nominatim.org) a 1 richiesta/secondo;
+  3. `comune`: il centro abitato del comune.
+- Scuole e comuni OSM si scaricano con due richieste a un server Overpass pubblico e restano in
+  `osm.json` per 30 giorni. Il server è spesso occupato: il primo scaricamento può richiedere
+  diversi minuti.
+- Le strade si cercano solo fino a 2.000 indirizzi per volta, per rispettare la
+  [policy di Nominatim](https://operations.osmfoundation.org/policies/nominatim/): conviene
+  geocodare per provincia. I risultati restano in `geocache.json`.
 
 ## Test
 
 ```bash
 python test_extract.py
 python test_serve.py
+python test_osm.py
 ```
 
 ## Licenza
 
-Codice: **MIT**. Dati: [IODL 2.0](https://www.dati.gov.it/content/italian-open-data-license-v20) — © Ministero dell'Istruzione e del Merito.
+Codice: **MIT**. Coordinate e `osm_id`: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. Dati: [IODL 2.0](https://www.dati.gov.it/content/italian-open-data-license-v20) — © Ministero dell'Istruzione e del Merito.
